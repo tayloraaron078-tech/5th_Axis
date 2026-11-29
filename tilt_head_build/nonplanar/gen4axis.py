@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""
+gen4axis.py - G-code generator for the CR-10S Pro tilt head (X Y Z + tilt B).
+
+Writes Klipper G-code for test parts directly; no slicer involved.
+Pure Python 3, no extra packages.
+
+    python gen4axis.py armtest                 -> armtest.gcode  (+ .svg preview)
+    python gen4axis.py tile                    -> tile_tilt.gcode
+    python gen4axis.py tile --no-tilt          -> tile_notilt.gcode (same shape, B held at 0)
+    python gen4axis.py pipe                    -> pipe.gcode (S pipe with two 90 deg bends)
+    python gen4axis.py tile --help             -> all settings
+
+Coordinate model
+  - B is the tilt in degrees about an axis parallel to Y. Positive B swings the
+    nozzle tip toward +X (verified on the printer 2026-11-27 and 2026-11-28).
+  - Everything is planned at the nozzle TIP. At B=0 the tip is ARM mm straight
+    below the pivot. The carriage position that puts the tip at (xt, yt, zt) is
+        X = xt - ARM * sin(B)
+        Z = zt - ARM * (1 - cos(B))
+    Z is homed / offset with B=0, so at B=0 carriage and tip coincide.
+  - The nozzle is held along the surface normal: for a surface z = f(x),
+    B = atan(df/dx).
+  - Moves that change B are split so B changes at most --max-db degrees per
+    G1. Each piece is straight for the carriage, so the tip strays from the
+    planned path by about ARM * (dB in radians)^2 / 8 (0.002 mm at 1 degree).
+
+Before running a generated file on the printer
+  1. X, Y and Z homed, Z offset set at B=0. Klipper refuses moves on an unhomed axis.
+  2. Tilt zeroed at vertical and registered as G-code axis B (HOME_TILT does both
+     and marks _TILT_STATE homed). The file starts with _CHECK_TILT_READY, which
+     stops it otherwise; that macro must be on the host printer.cfg.
+  3. The file heats the bed and nozzle itself. It does not home, probe or mesh.
+"""
+
+import argparse
+import math
+import os
+import sys
+
+FIL_DIAMETER = 1.75
+FIL_AREA = math.pi * (FIL_DIAMETER / 2.0) ** 2
+
+
+# --------------------------------------------------------------------- machine
+class Machine:
+    """Tip <-> carriage conversion plus limit checks."""
+
+    # y_lim follows printer.cfg [stepper_y], shifted by -50.4 on 2026-11-29.
+    def __init__(self, arm, max_tilt, x_lim=(-4.0, 300.0), y_lim=(-60.4, 257.6),
+                 z_lim=(-3.0, 400.0)):
+        self.arm = arm
+        self.max_tilt = max_tilt
+        self.lims = {"X": x_lim, "Y": y_lim, "Z": z_lim}
+
+    def carriage(self, xt, yt, zt, b):
+        if abs(b) > self.max_tilt + 1e-9:
+            raise ValueError(f"tilt {b:.2f} deg is past --max-tilt {self.max_tilt}")
+        r = math.radians(b)
+        x = xt - self.arm * math.sin(r)
+        z = zt - self.arm * (1.0 - math.cos(r))
+        for name, v in (("X", x), ("Y", yt), ("Z", z)):
+            lo, hi = self.lims[name]
+            if not lo <= v <= hi:
+                raise ValueError(f"{name}={v:.3f} is outside the machine limits {lo}..{hi}")
+        return x, yt, z
+
+
+def dist3(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+# ---------------------------------------------------------------------- writer
+class Writer:
+    """Emits G-code. Positions are tip-space tuples (x, y, z, b)."""
+
+    def __init__(self, machine, args):
+        self.m = machine
+        self.flow = args.flow
+        self.retract = args.retract
+        self.retract_f = args.retract_speed * 60.0
+        self.hop = args.hop
+        self.travel_f = args.travel_speed * 60.0
+        self.max_db = args.max_db
+        self.out = []
+        self.pos = None
+        self.retracted = False
+        self.max_z = 0.0            # highest tip z printed so far
+        self.e_total = 0.0
+        self.max_b = 0.0
+        self.paths = []             # (kind, [tip points]) for the preview
+
+    # raw output
+    def emit(self, line):
+        self.out.append(line)
+
+    def comment(self, text):
+        self.emit("; " + text)
+
+    def _g1(self, p, e=None, f=None):
+        x, y, z = self.m.carriage(*p)
+        self.max_b = max(self.max_b, abs(p[3]))
+        s = f"G1 X{x:.3f} Y{y:.3f} Z{z:.3f} B{p[3]:.3f}"
+        if e is not None:
+            s += f" E{e:.5f}"
+        if f is not None:
+            s += f" F{f:.0f}"
+        self.emit(s)
+
+    def _split(self, a, b):
+        """Tip-space pieces from a to b with B steps of at most max_db."""
+        n = max(1, math.ceil(abs(b[3] - a[3]) / self.max_db - 1e-9))
+        return [tuple(a[i] + (b[i] - a[i]) * k / n for i in range(4)) for k in range(1, n + 1)]
+
+    # retraction
+    def do_retract(self):
+        if not self.retracted and self.retract > 0:
+            self.emit(f"G1 E{-self.retract:.3f} F{self.retract_f:.0f}")
+            self.retracted = True
+
+    def do_unretract(self):
+        if self.retracted:
+            self.emit(f"G1 E{self.retract:.3f} F{self.retract_f:.0f}")
+            self.retracted = False
+
+    # motion
+    def set_start(self, p):
+        self.pos = tuple(p)
+
+    def travel_to(self, p):
+        """Retract, lift above everything printed, move over, descend."""
+        p = tuple(p)
+        if self.pos is None:
+            raise RuntimeError("start position not set")
+        if dist3(self.pos, p) < 1e-6 and abs(self.pos[3] - p[3]) < 1e-9:
+            return
+        self.do_retract()
+        safe = max(self.max_z, self.pos[2], p[2]) + self.hop
+        up = (self.pos[0], self.pos[1], safe, self.pos[3])
+        self._g1(up, f=self.travel_f)
+        over = (p[0], p[1], safe, p[3])
+        if dist3(up, over) > 1e-6 or abs(up[3] - over[3]) > 1e-9:
+            for q in self._split(up, over):
+                self._g1(q, f=self.travel_f)
+        self._g1(p, f=self.travel_f)
+        self.pos = p
+
+    def extrude_path(self, pts, speed, kind):
+        """pts: list of (x, y, z, b, width, height). Travel to the first, extrude the rest."""
+        f = speed * 60.0
+        start = tuple(pts[0][:4])
+        if self.pos is None or dist3(self.pos, start) > 1e-6 or abs(self.pos[3] - start[3]) > 1e-9:
+            self.travel_to(start)
+        self.do_unretract()
+        trace = [start]
+        prev = pts[0]
+        last = start
+        for q in pts[1:]:
+            pieces = self._split(prev[:4], q[:4])
+            n = len(pieces)
+            for k, s in enumerate(pieces, 1):
+                t = (k - 0.5) / n
+                w = prev[4] + (q[4] - prev[4]) * t
+                h = prev[5] + (q[5] - prev[5]) * t
+                length = dist3(last, s)
+                e = w * h * length / FIL_AREA * self.flow
+                self._g1(s, e=e, f=f)
+                self.e_total += e
+                self.max_z = max(self.max_z, s[2])
+                trace.append(s)
+                last = s
+            prev = q
+        self.pos = tuple(prev[:4])
+        self.paths.append((kind, trace))
+
+
+# --------------------------------------------------------------- start / end
+def write_start(w, a, prime_from, prime_to, mode_line):
+    w.comment("generated by gen4axis.py " + mode_line)
+    w.comment(f"arm {a.arm} mm, max tilt {a.max_tilt} deg, flow {a.flow}, "
+              f"nozzle {a.nozzle_temp} C, bed {a.bed_temp} C")
+    w.comment("REQUIRES: X/Y/Z homed, Z offset set at B=0, tilt zeroed and registered as B.")
+    w.emit("_CHECK_TILT_READY")
+    w.emit("M107")
+    w.emit(f"M140 S{a.bed_temp}")
+    w.emit(f"M104 S{a.nozzle_temp}")
+    w.emit(f"M190 S{a.bed_temp}")
+    w.emit(f"M109 S{a.nozzle_temp}")
+    w.emit("G90")
+    w.emit("M83")
+    w.emit("G92 E0")
+    # Known starting pose: lift first (carriage Z), then bring B to 0, then go over the prime line.
+    # Z25 clears the bed-edge Z switch bracket (~14 mm tall) on the way over.
+    w.emit("G1 Z25 F600")
+    w.emit("G1 B0 F1200")
+    w.emit(f"G1 X{prime_from[0]:.3f} Y{prime_from[1]:.3f} F{a.travel_speed * 60:.0f}")
+    w.set_start((prime_from[0], prime_from[1], 25.0, 0.0))
+    w.comment("prime line")
+    w.extrude_path([(prime_from[0], prime_from[1], 0.3, 0.0, 0.6, 0.3),
+                    (prime_to[0], prime_to[1], 0.3, 0.0, 0.6, 0.3)], speed=20, kind="prime")
+
+
+def write_end(w, a):
+    w.comment("end")
+    w.do_retract()
+    p = w.pos
+    w.travel_to((p[0], p[1], w.max_z + 15.0, 0.0))
+    w.emit("M104 S0")
+    w.emit("M140 S0")
+    w.emit("M107")
+    w.comment("Motors stay enabled so the head can't swing. idle_timeout turns them off later.")
+
+
+# -------------------------------------------------------------------- armtest
+def build_armtest(a):
+    m = Machine(a.arm, a.max_tilt)
+    w = Writer(m, a)
+    angles = [float(v) for v in a.angles.split(",")]
+    seg = a.seg_len
+    h = a.line_h
+    lw = a.line_w
+    cols = [a.x - 10.0, a.x + 10.0]
+    write_start(w, a, (a.x - 30.0, a.y - 15.0), (a.x + 30.0, a.y - 15.0),
+                f"armtest angles {a.angles}")
+    w.emit("M106 S255")
+    for c, x in enumerate(cols, 1):
+        w.comment(f"column {c}: one line along Y at X={x}, printed in parts")
+        for i, b in enumerate(angles):
+            y0 = a.y + i * seg
+            w.comment(f"part B={b:+.1f}")
+            w.extrude_path([(x, y0, h, b, lw, h), (x, y0 + seg, h, b, lw, h)],
+                           speed=a.speed, kind=f"B{b:+.0f}")
+    write_end(w, a)
+    bmax = max(abs(b) for b in angles)
+    notes = [
+        f"Two columns, each one straight line along Y printed in {len(angles)} parts:",
+        "  " + ", ".join(f"B={b:+g}" for b in angles) + " (front to back).",
+        "If --arm is right, the parts of a column line up in X.",
+        f"Measure d = X of the B=+{bmax:g} part minus X of the B=-{bmax:g} part",
+        "(positive if the + part sits toward +X). Then",
+        f"  true arm = {a.arm} + d / (2 * sin({bmax:g} deg)) = {a.arm} + d * {1 / (2 * math.sin(math.radians(bmax))):.3f}",
+        "A shift of the whole column (all parts together) is tilt-zero error, not arm error.",
+    ]
+    return w, notes
+
+
+# ----------------------------------------------------------------------- tile
+def build_tile(a):
+    m = Machine(a.arm, a.max_tilt)
+    w = Writer(m, a)
+    lw = a.line_w
+    cx, cy = a.x, a.y
+    hx, hy = a.size_x / 2.0, a.size_y / 2.0
+    x0, x1, y0, y1 = cx - hx, cx + hx, cy - hy, cy + hy
+
+    base_h = a.first_h + (a.base_layers - 1) * a.layer_h
+    slope = math.radians(a.max_slope)
+    radius = hx / math.sin(slope)
+    drop = radius * math.cos(slope)
+
+    def surf(x):
+        u = x - cx
+        return base_h + a.edge_h + math.sqrt(radius * radius - u * u) - drop
+
+    def dsurf(x):
+        u = x - cx
+        return -u / math.sqrt(radius * radius - u * u)
+
+    crown = surf(cx) - base_h
+    n_np = math.ceil(crown / a.max_layer_h - 1e-9)
+    t_min = a.edge_h / n_np
+    if t_min < a.min_layer_h:
+        raise ValueError(f"thinnest non-planar layer {t_min:.3f} mm is under --min-layer-h "
+                         f"{a.min_layer_h}; raise --edge-h or --max-layer-h")
+
+    mode = "tilt" if a.tilt else "no tilt (B held at 0)"
+    write_start(w, a, (x0, y0 - 10.0), (x1, y0 - 10.0),
+                f"tile {a.size_x}x{a.size_y} slope {a.max_slope} deg, {mode}")
+
+    # ---- planar base: 2 perimeters + solid rectilinear infill, alternating direction
+    for i in range(a.base_layers):
+        h = a.first_h if i == 0 else a.layer_h
+        z = a.first_h + i * a.layer_h
+        sp = a.first_speed if i == 0 else a.base_speed
+        if i == 1:
+            w.emit("M106 S255")
+        w.comment(f"LAYER base {i + 1}/{a.base_layers} z={z:.3f}")
+        for k in (0.5, 1.5):
+            ins = k * lw
+            loop = [(x0 + ins, y0 + ins), (x1 - ins, y0 + ins), (x1 - ins, y1 - ins),
+                    (x0 + ins, y1 - ins), (x0 + ins, y0 + ins)]
+            w.extrude_path([(p[0], p[1], z, 0.0, lw, h) for p in loop], speed=sp, kind="base")
+        ins = 2.0 * lw - 0.15 * lw
+        pts = []
+        if i % 2 == 0:      # lines along Y
+            xs = frange(x0 + ins + lw / 2, x1 - ins - lw / 2, lw)
+            for j, x in enumerate(xs):
+                ya, yb = (y0 + ins, y1 - ins) if j % 2 == 0 else (y1 - ins, y0 + ins)
+                pts += [(x, ya, z, 0.0, lw, h), (x, yb, z, 0.0, lw, h)]
+        else:               # lines along X
+            ys = frange(y0 + ins + lw / 2, y1 - ins - lw / 2, lw)
+            for j, y in enumerate(ys):
+                xa, xb = (x0 + ins, x1 - ins) if j % 2 == 0 else (x1 - ins, x0 + ins)
+                pts += [(xa, y, z, 0.0, lw, h), (xb, y, z, 0.0, lw, h)]
+        w.extrude_path(pts, speed=sp, kind="base")
+
+    # ---- non-planar layers, blended from the flat base top to the curved surface
+    for k in range(1, n_np + 1):
+        frac = k / n_np
+
+        def zk(x, frac=frac):
+            return base_h + frac * (surf(x) - base_h)
+
+        def tk(x):
+            return (surf(x) - base_h) / n_np
+
+        def bk(x, frac=frac):
+            return math.degrees(math.atan(frac * dsurf(x))) if a.tilt else 0.0
+
+        def pt(x, y):
+            return (x, y, zk(x), bk(x), lw, tk(x))
+
+        w.comment(f"LAYER np {k}/{n_np}")
+        # one perimeter loop, sampled along X where the height and tilt change
+        ins = 0.5 * lw
+        xa, xb, ya, yb = x0 + ins, x1 - ins, y0 + ins, y1 - ins
+        loop = [pt(x, ya) for x in frange(xa, xb, a.sample)]
+        loop += [pt(xb, yb)]
+        loop += [pt(x, yb) for x in frange(xb, xa, -a.sample)]
+        loop += [pt(xa, ya)]
+        w.extrude_path(loop, speed=a.np_speed, kind="np")
+        # lines along Y: tilt and height are constant along each line
+        ins = 1.5 * lw - 0.15 * lw
+        xs = frange(x0 + ins, x1 - ins, lw)
+        pts = []
+        for j, x in enumerate(xs):
+            ya, yb = (y0 + lw, y1 - lw) if j % 2 == 0 else (y1 - lw, y0 + lw)
+            pts += [pt(x, ya), pt(x, yb)]
+        w.extrude_path(pts, speed=a.np_speed, kind="np_top" if k == n_np else "np")
+
+    write_end(w, a)
+    notes = [
+        f"Tile {a.size_x} x {a.size_y} mm at ({cx}, {cy}). Flat base {base_h:.2f} mm, "
+        f"then {n_np} non-planar layers ({t_min:.3f} mm at the X edges, "
+        f"{crown / n_np:.3f} mm at the crown).",
+        f"Top: an arc along X, highest {surf(cx):.2f} mm at the middle, {base_h + a.edge_h:.2f} mm at the X edges, "
+        f"steepest {a.max_slope} deg at the edges.",
+        "Tilt: " + ("nozzle follows the slope (B = atan(slope))." if a.tilt
+                    else "held at B=0, the 3-axis non-planar comparison."),
+    ]
+    return w, notes, (surf, base_h, n_np)
+
+
+# ----------------------------------------------------------------------- pipe
+def build_pipe(a):
+    """S-shaped pipe in the XZ plane: up, 90 deg bend over to horizontal, straight run,
+    90 deg bend back to vertical, short leg, flared lip. Each layer is a set of
+    concentric rings square to the pipe; in the bends the rings fan around the bend
+    axis (thin on the inside of the bend, thick on the outside). The nozzle stays
+    square to the layer, so B goes 0 -> -90 -> 0 (or 0 -> +90 -> 0 with --mirror).
+    The whole pipe is one continuous path: each layer runs the walls in the opposite
+    radial order to the one before, so the next layer starts right above the end of the
+    last one and there are no travels or retracts."""
+    m = Machine(a.arm, a.max_tilt)
+    w = Writer(m, a)
+    lw = a.line_w
+    sgn = -1.0 if a.mirror else 1.0          # +1: the pipe heads toward +X
+    ro, rb = a.radius, a.bend_radius
+    r_in = ro - a.walls * lw
+    if r_in < 2.0:
+        raise ValueError("bore under 4 mm: lower --walls or raise --radius")
+    if rb < ro + 3.0:
+        raise ValueError("--bend-radius must be at least --radius + 3")
+    quarter = rb * math.pi / 2.0
+    x_start = a.x - sgn * (2 * rb + a.run) / 2.0
+    h1 = a.leg1
+    s1 = h1                      # end of leg 1
+    s2 = s1 + quarter            # end of bend 1
+    s3 = s2 + a.run              # end of the run
+    s4 = s3 + quarter            # end of bend 2
+    s5 = s4 + a.leg2             # end of leg 2, lip starts
+    s_end = s5 + a.lip_out + a.lip_h
+
+    def station(s):
+        """Centerline (x, z), tangent angle alpha (deg from +Z toward the run), bend axis or None."""
+        if s <= s1:
+            return x_start, s, 0.0, None
+        if s <= s2:
+            ph = (s - s1) / rb
+            return (x_start + sgn * rb * (1 - math.cos(ph)), h1 + rb * math.sin(ph),
+                    math.degrees(ph), (x_start + sgn * rb, h1))
+        if s <= s3:
+            return x_start + sgn * (rb + s - s2), h1 + rb, 90.0, None
+        if s <= s4:
+            ps = (s - s3) / rb
+            return (x_start + sgn * (rb + a.run + rb * math.sin(ps)), h1 + 2 * rb - rb * math.cos(ps),
+                    90.0 - math.degrees(ps), (x_start + sgn * (rb + a.run), h1 + 2 * rb))
+        return x_start + sgn * (2 * rb + a.run), h1 + 2 * rb + (s - s4), 0.0, None
+
+    def r_outer(s):
+        if s <= s5:
+            return ro
+        return ro + min(a.lip_out, s - s5)   # 45 deg chamfer out, then straight
+
+    # layer stations along the centerline
+    stations = [a.first_h]
+    while stations[-1] + a.layer_h <= s_end + 1e-9:
+        stations.append(stations[-1] + a.layer_h)
+
+    theta0 = math.pi / 2.0                    # seam on the +Y (back) side
+    t_lo, t_hi = 1e9, 0.0
+    layers = []
+    prev_s = 0.0
+    for i, s in enumerate(stations):
+        cx, cz, alpha, axis = station(s)
+        ar = math.radians(alpha)
+        b = -sgn * alpha
+        # ring frame: v in the XZ plane square to the tangent, u = +Y
+        vx, vz = math.cos(ar), -sgn * math.sin(ar)
+        ds = s - prev_s
+        prev_s = s
+        rout = r_outer(s)
+        n = max(1, math.ceil((rout - r_in) / lw - 1e-9))
+        sp = (rout - r_in) / n
+        radii = [(r_in + (k + 0.5) * sp, sp) for k in range(n)]
+        if i == 0:
+            radii += [(ro + (j + 0.5) * lw, lw) for j in range(a.brim)]
+        outward = (i % 2 == 1)
+        radii.sort(key=lambda r: r[0], reverse=not outward)
+        pts = []
+        for rad, width in radii:
+            nseg = max(24, math.ceil(2 * math.pi * rad / a.seg_len))
+            for j in range(nseg + 1):
+                th = theta0 + 2 * math.pi * j / nseg
+                px = cx + rad * math.cos(th) * vx
+                py = a.y + rad * math.sin(th)
+                pz = cz + rad * math.cos(th) * vz
+                if axis is None:
+                    t = ds
+                else:
+                    t = ds * math.hypot(px - axis[0], pz - axis[1]) / rb
+                t_lo, t_hi = min(t_lo, t), max(t_hi, t)
+                pts.append((px, py, pz, b, width, t))
+        layers.append(pts)
+
+    if t_lo < a.min_layer_h or t_hi > a.max_layer_h:
+        raise ValueError(f"layer thickness runs {t_lo:.3f}..{t_hi:.3f} mm in the bends, outside "
+                         f"--min-layer-h {a.min_layer_h} / --max-layer-h {a.max_layer_h}: "
+                         f"change --bend-radius or --layer-h")
+
+    side = "+X" if sgn > 0 else "-X"
+    write_start(w, a, (a.x - 30.0, a.y - ro - a.brim * lw - 12.0),
+                (a.x + 30.0, a.y - ro - a.brim * lw - 12.0),
+                f"pipe r{ro} bend {rb} toward {side}")
+    w.comment(f"LAYER pipe 1/{len(layers)}")
+    w.extrude_path(layers[0], speed=a.first_speed, kind="base")
+    w.emit("M106 S255")
+    w.comment(f"LAYER pipe 2..{len(layers)} as one continuous path")
+    rest = [p for lay in layers[1:] for p in lay]
+    w.extrude_path(rest, speed=a.speed, kind="np_top")
+    write_end(w, a)
+    top = s_end + 0.0
+    notes = [
+        f"Pipe, outer radius {ro} mm, {a.walls} walls ({a.walls * lw:.2f} mm), bore {2 * r_in:.1f} mm.",
+        f"Up {a.leg1} mm, 90 deg bend (radius {rb}) toward {side}, {a.run} mm run, 90 deg bend back up, "
+        f"{a.leg2} mm leg, lip +{a.lip_out} mm x {a.lip_h} mm.",
+        f"{len(layers)} layers; in the bends the layers run {t_lo:.3f} mm (inside) to {t_hi:.3f} mm (outside).",
+        f"Tilt goes 0 -> {-sgn * 90:+.0f} -> 0 deg. In the run the carriage sits {a.arm:.1f} mm lower "
+        f"and {a.arm:.1f} mm toward {side} of the tip.",
+        f"Centerline length {top:.1f} mm, top of the pipe about {h1 + 2 * rb + a.leg2 + a.lip_out + a.lip_h:.0f} mm.",
+        "Run armtest first: at 90 deg any arm error shows up 1:1 as a step in the pipe.",
+    ]
+    return w, notes
+
+
+def frange(start, stop, step):
+    """Inclusive range for floats; the last value lands exactly on stop."""
+    n = max(1, int(math.floor(abs(stop - start) / abs(step) + 1e-9)))
+    vals = [start + i * step for i in range(n + 1)]
+    if abs(vals[-1] - stop) > 1e-6:
+        vals.append(stop)
+    return vals
+
+
+# -------------------------------------------------------------------- preview
+COLORS = {"prime": "#999999", "base": "#4a7bd0", "np": "#e0902a", "np_top": "#d03a3a"}
+
+
+def write_svg(path, w, arm, zs_k=3.0):
+    """Top view (XY) and side view (XZ) of the tip paths, plus nozzle axes on the last path."""
+    pts = [p for _, tr in w.paths for p in tr]
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    zs = [p[2] for p in pts]
+    xmin, xmax = min(xs) - 5, max(xs) + 5
+    ymin, ymax = min(ys) - 5, max(ys) + 5
+    zmin, zmax = -2, max(zs) + 14
+    scale = 520.0 / (xmax - xmin)
+    top_h = (ymax - ymin) * scale
+    side_h = (zmax - zmin) * scale * zs_k    # side view stretched zs_k times in Z
+    W, H = 560, top_h + side_h + 70
+
+    def tx(x):
+        return 20 + (x - xmin) * scale
+
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H:.0f}" '
+           f'font-family="sans-serif" font-size="12">',
+           '<rect width="100%" height="100%" fill="white"/>',
+           '<text x="20" y="16">Top view (X right, Y up)</text>',
+           f'<text x="20" y="{top_h + 46:.0f}">Side view (X right, Z up, Z x{zs_k:g}); '
+           f'black ticks = nozzle axis</text>']
+    for kind, tr in w.paths:
+        tr = tr[::max(1, len(tr) // 20000)]
+        col = COLORS.get(kind, "#7a4ad0" if kind.startswith("B-") else "#2a9d4a")
+        d = " ".join(f"{tx(p[0]):.1f},{20 + (ymax - p[1]) * scale:.1f}" for p in tr)
+        out.append(f'<polyline points="{d}" fill="none" stroke="{col}" stroke-width="0.6"/>')
+        d = " ".join(f"{tx(p[0]):.1f},{top_h + 50 + (zmax - p[2]) * scale * zs_k:.1f}" for p in tr)
+        out.append(f'<polyline points="{d}" fill="none" stroke="{col}" stroke-width="0.6"/>')
+    last = w.paths[-1][1] if w.paths else []
+    tick = 4.0
+    for p in last[::max(4, len(last) // 300)]:
+        r = math.radians(p[3])
+        x2, z2 = p[0] - tick * math.sin(r), p[2] + tick * math.cos(r) / zs_k
+        out.append(f'<line x1="{tx(p[0]):.1f}" y1="{top_h + 50 + (zmax - p[2]) * scale * zs_k:.1f}" '
+                   f'x2="{tx(x2):.1f}" y2="{top_h + 50 + (zmax - z2) * scale * zs_k:.1f}" '
+                   f'stroke="black" stroke-width="0.8"/>')
+    out.append("</svg>")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out))
+
+
+# ------------------------------------------------------------------------ cli
+def common(p):
+    p.add_argument("-o", "--out", help="output .gcode path")
+    p.add_argument("--arm", type=float, default=41.15, help="pivot to nozzle tip, mm (default 41.15)")
+    p.add_argument("--max-tilt", type=float, default=20.0,
+                   help="refuse any |B| above this, deg (default 20: X1E sock limit)")
+    p.add_argument("--x", type=float, default=150.0, help="part centre X")
+    p.add_argument("--y", type=float, default=150.0, help="part centre Y")
+    p.add_argument("--nozzle-temp", type=int, default=210)
+    p.add_argument("--bed-temp", type=int, default=60)
+    p.add_argument("--flow", type=float, default=1.0, help="extrusion multiplier")
+    p.add_argument("--retract", type=float, default=4.0, help="retract length, mm (Bowden)")
+    p.add_argument("--retract-speed", type=float, default=35.0, help="mm/s")
+    p.add_argument("--hop", type=float, default=2.0, help="travel clearance above the highest printed point, mm")
+    p.add_argument("--travel-speed", type=float, default=80.0, help="mm/s")
+    p.add_argument("--max-db", type=float, default=1.0, help="largest B change per G1, deg")
+    p.add_argument("--no-svg", action="store_true", help="skip the .svg preview")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="mode", required=True)
+
+    p = sub.add_parser("armtest", help="calibrate the pivot-to-tip arm length")
+    common(p)
+    p.add_argument("--angles", default="-15,0,15", help="tilt of each part, deg, front to back")
+    p.add_argument("--seg-len", type=float, default=20.0, help="length of each part, mm")
+    p.add_argument("--line-h", type=float, default=0.3, help="line height above the bed, mm")
+    p.add_argument("--line-w", type=float, default=0.5)
+    p.add_argument("--speed", type=float, default=15.0, help="mm/s")
+
+    p = sub.add_parser("tile", help="flat base with an arched top along X")
+    common(p)
+    p.add_argument("--no-tilt", dest="tilt", action="store_false", help="hold B at 0 (comparison print)")
+    p.add_argument("--size-x", type=float, default=40.0)
+    p.add_argument("--size-y", type=float, default=40.0)
+    p.add_argument("--max-slope", type=float, default=15.0, help="steepest top slope (at the X edges), deg")
+    p.add_argument("--first-h", type=float, default=0.3, help="first layer height")
+    p.add_argument("--layer-h", type=float, default=0.25, help="base layer height")
+    p.add_argument("--base-layers", type=int, default=6)
+    p.add_argument("--edge-h", type=float, default=2.0, help="non-planar part thickness at the X edges")
+    p.add_argument("--max-layer-h", type=float, default=0.3, help="thickest non-planar layer (crown)")
+    p.add_argument("--min-layer-h", type=float, default=0.08, help="refuse thinner non-planar layers")
+    p.add_argument("--line-w", type=float, default=0.45)
+    p.add_argument("--sample", type=float, default=0.5, help="perimeter sampling along X, mm")
+    p.add_argument("--first-speed", type=float, default=15.0)
+    p.add_argument("--base-speed", type=float, default=30.0)
+    p.add_argument("--np-speed", type=float, default=15.0, help="non-planar speed, mm/s")
+
+    p = sub.add_parser("pipe", help="S pipe: up, 90 deg bend, run, 90 deg bend back up, lip")
+    common(p)
+    p.set_defaults(max_tilt=90.0, x=150.0, y=150.0)
+    p.add_argument("--mirror", action="store_true", help="head toward -X instead (tilt goes to +90)")
+    p.add_argument("--radius", type=float, default=10.0, help="pipe outer radius, mm")
+    p.add_argument("--walls", type=int, default=3)
+    p.add_argument("--bend-radius", type=float, default=25.0, help="centerline radius of each bend")
+    p.add_argument("--leg1", type=float, default=30.0, help="first vertical leg, mm")
+    p.add_argument("--run", type=float, default=20.0, help="horizontal run between the bends, mm")
+    p.add_argument("--leg2", type=float, default=15.0, help="last vertical leg, mm")
+    p.add_argument("--lip-out", type=float, default=2.5, help="lip sticks out this far (45 deg chamfer)")
+    p.add_argument("--lip-h", type=float, default=6.0, help="straight height of the lip")
+    p.add_argument("--brim", type=int, default=5, help="brim loops on the first layer")
+    p.add_argument("--first-h", type=float, default=0.3)
+    p.add_argument("--layer-h", type=float, default=0.2, help="layer height along the centerline")
+    p.add_argument("--min-layer-h", type=float, default=0.08)
+    p.add_argument("--max-layer-h", type=float, default=0.32)
+    p.add_argument("--line-w", type=float, default=0.45)
+    p.add_argument("--seg-len", type=float, default=1.0, help="ring segment length, mm")
+    p.add_argument("--first-speed", type=float, default=12.0)
+    p.add_argument("--speed", type=float, default=15.0, help="mm/s")
+
+    a = ap.parse_args(argv)
+    zs_k = 3.0
+    if a.mode == "armtest":
+        w, notes = build_armtest(a)
+        default = "armtest.gcode"
+    elif a.mode == "pipe":
+        w, notes = build_pipe(a)
+        default = "pipe.gcode"
+        zs_k = 1.0
+    else:
+        w, notes, _ = build_tile(a)
+        default = "tile_tilt.gcode" if a.tilt else "tile_notilt.gcode"
+    out = a.out or os.path.join(os.path.dirname(os.path.abspath(__file__)), default)
+
+    header = [f"; {n}" for n in notes]
+    header.append(f"; filament {w.e_total:.1f} mm (~{w.e_total * FIL_AREA * 1.24 / 1000:.2f} g PLA), "
+                  f"max |B| {w.max_b:.2f} deg, {len(w.out)} lines")
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(header + w.out) + "\n")
+    if not a.no_svg:
+        write_svg(os.path.splitext(out)[0] + ".svg", w, a.arm, zs_k)
+    print(f"wrote {out}")
+    for n in notes:
+        print("  " + n)
+    print(f"  filament {w.e_total:.1f} mm, max |B| {w.max_b:.2f} deg, {len(w.out)} lines")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")

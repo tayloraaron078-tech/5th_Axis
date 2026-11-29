@@ -1,0 +1,9 @@
+
+Nozzle Diameter	Cross-Section (0.25 × D²)
+0.4 mm	0.064 mm²
+0.6 mm	0.090 mm²
+0.8 mm	0.160 mm²
+1.0 mm	0.250 mm²
+1.2 mm	0.360 mm²
+1.5 mm	0.563 mm²
+2.0 mm	1.000 mm

@@ -1,0 +1,329 @@
+// CR-10S Pro tilt head - belt-reduced pivot for the Bambu X1E hotend
+// Draft 2, 2026-11-26 (draft 1 kept as tilt_pivot_draft1.scad). NOT printed or test-fitted.
+// Plate geometry from the user's SolidWorks model (plate.STEP, 2026-11-26).
+//
+// How it works: the motor on the Micro Swiss plate (filament guides cut off) drives a 20T GT2
+// pulley. An OPEN piece of GT2 belt runs down to a printed sector (rotor); each belt end is
+// clamped on the rotor, so no closed loop is needed. The rotor turns on two 608 bearings on a
+// fixed M8 bolt in the bracket. The hotend cradle bolts to the rotor's front and is a separate
+// part, so another hotend can be swapped in later.
+// Draft 2 bracket: bolts to the plate's 6 threaded M3 holes (4 on the plate + 2 on the bump),
+// NOT to the motor screws, so the motor keeps its own flush countersunk screws.
+// Belt tension: every bracket hole is a vertical slot; slide the bracket down, tighten.
+//
+// Coordinates: origin = motor shaft centre on the plate's FRONT face. X right, Z up (seen from
+// the front). "d" = depth in front of the plate face (world Y = -d).
+
+part = "assembly"; // [assembly, bracket, rotor, cap, cradle]
+B = 0;             // preview tilt (deg); + = nozzle swings toward +X
+
+/* [Plate and motor] (from plate.STEP unless noted) */
+pivot_drop = 80;      // motor shaft -> pivot centre
+plate_t = 3.15;
+plate_bottom_z = -69; // shaft 69 above the bottom edge
+plate_top_z = 21;     // plate is 90 tall
+plate_right_x = 21;   // shaft 21 from the right edge (CAD; tape measure said 20)
+shaft_out = 20;       // measured: shaft length in front of the plate face (current extruder motor)
+                      // 2026-11-26: tilt motor = a FLSun stepper; its press-fit 20T pulley was moved
+                      // out to 17.65 mm (tooth centre from the motor face) = belt_d + plate_t
+// threaded M3 holes the bracket uses: [x, z]
+plate_holes = [[-20.5, -29.5], [-14, -37], [-36, -34.55], [-36, -64.3]];
+bump_holes  = [[-2.01, -47.01], [12.01, -47.01]];
+bump_r = 3; bump_h = 3.55;   // the bump: 20 x 6 stadium, 3.55 proud of the plate face
+ecc_x = -2; ecc_z = -63;     // eccentric nut (measured; sits 2.5 BEHIND the face, so no clash)
+
+/* [Bracket] */
+bracket_t = 9;        // thickness; sits entirely behind the belt
+hole_r_pad = 6;       // material around each screw hole
+boss_r = 15;          // bracket material around the pivot
+slot_travel = 4;      // belt-tension adjustment
+bump_clear = 0.4;
+// Belt-tension jack screw: M3x12 threaded UP through the bracket from below, its tip pushing on
+// the UNDERSIDE of the plate's bump. Fit the belt with the bracket at the TOP of its slots
+// (6 screws snug, not tight), turn this screw in with a 2.5 mm hex key up the channel from the
+// bracket's bottom edge: it pushes the bracket DOWN (away from the motor) = tighter belt. Then
+// tighten the 6 screws. (Draft 2a had it on top of the bump, which LOOSENED the belt.)
+jack_x = 12.5; jack_dd = 2.5;  // under the bump (its rounded right end is still flat here), clear of the M8 head
+jack_pilot = 2.5; jack_thread = 7; jack_head_d = 6.2;
+jack_exit_z = -86;             // bottom of the key/head channel
+m3_clear = 3.4; m3_pilot = 2.8;
+head_cb = 3.3;        // M3 socket-head recess depth (plate holes: use M3x8; bump holes: M3x10)
+m8_clear = 8.4; m8_head_af = 13; m8_head_h = 5.3; head_recess = 5.6;
+nub_d = 11; nub_h = 1;   // nub touches only the 608 inner race
+
+/* [Rotor / belt] */
+brg_od = 22; brg_w = 7; brg_n = 2; brg_fit = 0.15;   // 608-2RS (8 x 22 x 7)
+hub_od = 28;
+washer_t = 1.6; nyloc_h = 8; nut_pocket_d = 18;       // M8 washer (OD 16) + M8 nyloc
+rotor_gap = 0.5;      // bracket face -> rotor back (the nub keeps them apart)
+// 2026-11-26: CLOSED belt loop (2GT, 6 mm, 260 mm = 130 T) on a printed 76 T toothed rim.
+// The open belt + S-channel anchors pulled out by hand, so they are gone. No belt ends, and
+// the tilt range is no longer limited by the belt. The jack screw sets the tension.
+rotor_teeth = 76;
+belt_loop = 260;      // closed loop pitch length (mm)
+gt2_pld = 0.254;      // GT2 pitch line -> tooth tip
+gt2_tooth_h = 0.75;   // belt tooth height = rim groove depth
+gt2_groove_r = 0.6;   // groove bottom radius (belt tooth 0.555 + printing clearance)
+flange_h = 1.5; wall = 1.5; groove_w = 7;
+pulley_pitch_r = 6.366; // 20T GT2
+pulley_front = 4.5;   // pulley teeth centre -> pulley front end (typical 16 mm set-screw pulley)
+mount_angles = [0, 180, 225, 315];   // 2026-11-26: top two moved down; the Bowden holder blocked them.
+                      // Screw the cradle to the rotor BEFORE fitting the hotend.
+mount_r = 13.5; insert_d = 4.0; insert_depth = 6;   // 2026-11-26: was 12.5 (walls bulged)
+insert_lead_d = 4.5; insert_lead_h = 1;   // 2026-11-26 owner: easier to start the inserts straight
+flange_r = 19.5;      // rotor front boss (was 15.5: only 1.0 mm outside the inserts)
+cradle_r = 19.5;
+
+/* [Cradle] */
+cradle_t = 6; counterbore_d = 6.2; counterbore_h = 3.2; hs_clear = 1;
+bolt_clear_d = 11;    // centre hole for the M8 bolt tip
+
+/* [Bowden holder] (on the cradle, above the X1E tab) */
+// The X1E inlet is a plain 2 mm hole, flush on the tab top, on the nozzle axis. The 4 mm PTFE
+// is guided straight down and butts on the tab top; an M10x1 push-fit coupling threads into
+// the top and locks it. Push the tube down until it stops, THEN let the collet grip.
+ptfe_bore = 4.25;     // 4 mm OD PTFE, sliding fit
+m10_pilot = 9.2;      // M10x1 coupling self-threads into this (PETG/ASA)
+m10_depth = 7;
+guide_len = 4;        // plain PTFE guide below the thread
+holder_r = 8.5;
+holder_gap = 0.2;     // holder underside -> tab top
+
+/* [X1E hotend] (measured) */
+tab_len = 12; tab_th = 7.5; tab_h = 7;   // 2026-11-26: length is 12 (front -> fan side), not 18
+hole_pitch = 7;
+hole1_from_end = 2.5;    // measured: 1 mm edge to hole edge
+noz_from_end = 6;        // measured: inlet/nozzle centred between the screw holes = tab centre
+hole_up = 0;             // measured 2026-11-26: hole centre 3.5 below the tab top = centred (tab 7 tall)
+tab_off = 1.75;          // tab right edge 7 from heatsink right edge -> nozzle is 1.75 off the
+                         // heatsink centre; the short side faces the plate
+tab_top_to_tip = 44.65;  // measured overall height (tab top -> nozzle tip)
+tab_screw_pilot = 2.6;   // M3 self-tapping into the cradle (the tab's 3 mm holes are clearance)
+heatsink_w = 25; heatsink_d = 16; heatsink_h = 18.5;   // heatsink runs 2 past the tab each end
+fan_s = 25.3; fan_t = 10;   // fan on the BACK of the heatsink (+X side here)
+sock_x = 13.8; sock_y = 14.8; sock_h = 19.5; tip_out = 2.5;
+tab_z = 0;               // tab-hole height relative to the pivot (0 = shortest arm)
+
+$fn = 64;
+
+// ---------------------------------------------------------------- derived
+pivot_z = -pivot_drop;
+pitch_r = rotor_teeth * 2 / (2 * PI);
+rim_r = pitch_r - gt2_pld;                      // tooth tip radius
+ratio = rotor_teeth / 20;
+tan_ang = asin((pitch_r - pulley_pitch_r) / pivot_drop);
+// closed-loop pitch length at centre distance C
+function loop_len(C) = let(a = asin((pitch_r - pulley_pitch_r) / C))
+    2 * C * cos(a) + (PI + 2 * a * PI / 180) * pitch_r + (PI - 2 * a * PI / 180) * pulley_pitch_r;
+brg_d0 = bracket_t + nub_h;
+brg_d1 = brg_d0 + brg_n * brg_w;
+rot_d0 = bracket_t + rotor_gap;
+disc_d1 = brg_d1 + 0.5;
+groove_d0 = rot_d0 + wall;
+groove_d1 = groove_d0 + groove_w;
+belt_d = (groove_d0 + groove_d1) / 2;
+rot_d1 = brg_d1 + washer_t + nyloc_h + 0.9;
+cradle_d0 = rot_d1;
+cradle_d1 = cradle_d0 + cradle_t;
+hs_r = max(heatsink_w, fan_s) / 2;
+noz_d = cradle_d1 + hs_clear + hs_r - tab_off;
+hs_d = noz_d + tab_off;                         // heatsink / fan centre depth
+tab_d0 = noz_d - tab_th / 2;
+tab_d1 = tab_d0 + tab_th;
+tab_x0 = -noz_from_end;
+tab_top = tab_z - hole_up + tab_h / 2;
+tip_z = tab_top - tab_top_to_tip;     // pivot coordinates
+holder_z0 = tab_top + holder_gap;
+holder_z1 = holder_z0 + guide_len + m10_depth;
+lug_reach = rim_r + flange_h;   // rotor's outer radius
+bolt_len = brg_d1 + washer_t + nyloc_h + 1.5 - head_recess;   // under-head length
+pulley_tip_d = belt_d + pulley_front;
+pocket_bot = bump_holes[0][1] - bump_r - slot_travel / 2 - bump_clear;   // bump pocket floor
+jack_tz = pocket_bot - jack_thread;   // bottom of the threaded part; head channel below it
+
+echo(str("Reduction ", ratio, ":1  ->  [manual_stepper tilt] rotation_distance: ", 360 / ratio));
+echo(str("Tilt per microstep (1/16): ", 360 / 3200 / ratio, " deg = ",
+         2 * PI * (-tip_z) / 3200 / ratio, " mm at the nozzle"));
+echo(str("Pivot -> nozzle tip (arm): ", -tip_z, " mm"));
+echo(str("Nozzle tip ", -(pivot_z + tip_z - plate_bottom_z), " mm below the plate's bottom edge, ",
+         noz_d, " mm in front of the plate face"));
+echo(str("Belt plane (pulley tooth centre): ", belt_d, " mm in front of the plate face = ",
+         belt_d + plate_t, " mm from the motor face; pulley front end at ", pulley_tip_d,
+         " (shaft ends at ", shaft_out, ")"));
+echo(str("Belt loop needed: ", loop_len(pivot_drop - slot_travel / 2), " (bracket top) / ",
+         loop_len(pivot_drop), " (mid) / ", loop_len(pivot_drop + slot_travel / 2), " (bottom); buying ", belt_loop));
+echo(str("Pivot bolt: M8 x ", ceil(bolt_len), " (cut the M8x50) + washer + nyloc"));
+
+assert(jack_thread >= 5, "Jack screw has too little thread in the bracket");
+// tip must reach from the floor to slot_travel past it while the head stays below the thread
+assert(12 - jack_thread >= slot_travel + bump_clear, "M3x12 jack screw too short for the slot travel");
+assert(jack_x - jack_head_d / 2 >= (m8_head_af / cos(30) + 0.4) / 2 + 1.2, "Jack channel too close to the M8 head recess");
+assert(abs(jack_x - (bump_holes[0][0] + bump_holes[1][0]) / 2) <= (bump_holes[1][0] - bump_holes[0][0]) / 2 + bump_r - 1.5,
+       "Jack screw is not under the bump's flat bottom");
+// the loop must go on slack with the bracket at the top of its slots, and tension before the bottom
+assert(loop_len(pivot_drop - slot_travel / 2) < belt_loop - 0.5 &&
+       loop_len(pivot_drop + slot_travel / 2) > belt_loop + 0.5, "Belt loop length is outside the slot range");
+assert(mount_r - insert_lead_d / 2 - nut_pocket_d / 2 >= 2, "Inner wall at the inserts under 2 mm");
+assert(flange_r - mount_r - insert_lead_d / 2 >= 3, "Outer wall at the inserts under 3 mm");
+assert(cradle_r - mount_r - counterbore_d / 2 >= 2.5, "Cradle wall at the counterbores under 2.5 mm");
+assert(groove_d1 <= disc_d1 - wall + 0.01, "Belt groove too wide for the rotor");
+assert(groove_d0 - flange_h >= bracket_t + 0.5, "Rotor rubs the bracket");
+assert(pulley_tip_d <= shaft_out + 0.5, "Pulley would hang off the end of the motor shaft");
+assert(bracket_t - head_recess >= 3, "Too little plastic under the M8 head");
+assert(hs_d - hs_r >= cradle_d1 + 0.5, "Heatsink/fan hits the cradle plate");
+assert(-tip_z > lug_reach + 5, "Rotor would hang lower than the nozzle at B=0");
+assert(pivot_z + pitch_r + flange_h + slot_travel / 2 < bump_holes[0][1] - bump_r,
+       "Rotor top reaches the bump");
+
+// ---------------------------------------------------------------- helpers
+module dslab(d0, d1) translate([0, -d0, 0]) rotate([90, 0, 0]) linear_extrude(d1 - d0) children();
+module dcyl(dia, d0, d1, x = 0, z = 0, fn = 0)
+    translate([x, -d0, z]) rotate([90, 0, 0]) cylinder(d = dia, h = d1 - d0, $fn = fn > 0 ? fn : $fn);
+module vslot(p, d) hull() for (o = [-1, 1]) translate([p[0], p[1] + o * slot_travel / 2]) circle(d = d);
+
+function uvec(c) = [cos(c), sin(c)];
+function tvec(c, dir) = dir * [-sin(c), cos(c)];
+
+// ---------------------------------------------------------------- bracket (fixed)
+// Bracket shown at mid-slot. Its holes are slots, so it can sit +-2 mm from here.
+module bracket2d() {
+    hull() {
+        for (p = concat(plate_holes, bump_holes)) translate(p) circle(r = hole_r_pad);
+        translate([0, pivot_z]) circle(r = boss_r);
+        for (z = [jack_tz, jack_exit_z + 3]) translate([jack_x, z]) circle(r = jack_head_d / 2 + 2);   // wall round the channel
+    }
+}
+module bracket() {
+    difference() {
+        union() {
+            dslab(0, bracket_t) bracket2d();
+            dcyl(nub_d, bracket_t - 0.01, bracket_t + nub_h, 0, pivot_z);
+        }
+        for (p = concat(plate_holes, bump_holes)) dslab(-1, bracket_t + 1) vslot(p, m3_clear);
+        // recess the plate-hole screw heads: the belt passes over them
+        for (p = plate_holes) dslab(bracket_t - head_cb, bracket_t + 1) vslot(p, 6.2);
+        // jack screw: threaded pilot under the bump pocket, head + hex-key channel below it
+        translate([jack_x, -jack_dd, jack_tz - 1]) cylinder(d = jack_pilot, h = jack_thread + 2);
+        translate([jack_x, -jack_dd, jack_exit_z - 20]) cylinder(d = jack_head_d, h = jack_tz - jack_exit_z + 20);
+        // pocket for the bump (lengthened by the slot travel)
+        dslab(-1, bump_h + bump_clear) offset(r = bump_clear)
+            hull() for (p = bump_holes) vslot(p, 2 * bump_r);
+        dcyl(m8_clear, -1, bracket_t + nub_h + 1, 0, pivot_z);
+        dcyl(m8_head_af / cos(30) + 0.4, -1, head_recess, 0, pivot_z, 6);
+    }
+}
+
+// ---------------------------------------------------------------- rotor (pivot coordinates)
+function pol(r, a) = [r * cos(a), r * sin(a)];
+module sector2d(r0, r1, a0, a1) {
+    lo = min(a0, a1); hi = max(a0, a1); n = max(2, ceil((hi - lo) / 2));
+    polygon(concat([for (i = [0 : n]) pol(r1, lo + (hi - lo) * i / n)],
+                   [for (i = [n : -1 : 0]) pol(r0, lo + (hi - lo) * i / n)]));
+}
+// toothed rim for the GT2 loop: rotor_teeth grooves cut into the tip circle
+module gt2_rim2d() {
+    difference() {
+        circle(r = rim_r, $fn = rotor_teeth * 4);
+        for (i = [0 : rotor_teeth - 1]) rotate(i * 360 / rotor_teeth) hull() {
+            translate([rim_r - gt2_tooth_h + gt2_groove_r, 0]) circle(r = gt2_groove_r, $fn = 24);
+            translate([rim_r + 0.2, 0]) square([0.4, 2 * gt2_groove_r + 0.3], center = true);   // flared mouth
+        }
+    }
+}
+module rotor() {
+    difference() {
+        union() {
+            dcyl(hub_od, rot_d0, rot_d1);
+            dcyl(2 * (rim_r + flange_h), rot_d0, disc_d1);
+            dcyl(2 * flange_r, disc_d1 - 0.01, rot_d1);
+        }
+        dslab(groove_d0, groove_d1) difference() { circle(r = rim_r + flange_h + 1); gt2_rim2d(); }
+        dcyl(brg_od + brg_fit, rot_d0 - 1, brg_d1);
+        dcyl(nut_pocket_d, brg_d1 - 0.01, rot_d1 + 1);
+        for (a = mount_angles)
+            dcyl(insert_d, rot_d1 - insert_depth, rot_d1 + 1, mount_r * cos(a), mount_r * sin(a));
+        for (a = mount_angles)   // lead-in: insert base is 4.25, so 4.5 for the first 1 mm
+            dcyl(insert_lead_d, rot_d1 - insert_lead_h, rot_d1 + 1, mount_r * cos(a), mount_r * sin(a));
+    }
+}
+
+// ---------------------------------------------------------------- cradle (pivot coordinates)
+module cradle() {
+    difference() {
+        union() {
+            dcyl(2 * cradle_r, cradle_d0, cradle_d1);
+            dslab(cradle_d1 - 0.01, tab_d0)
+                translate([tab_x0 - 1.5, tab_z - hole_up - tab_h / 2]) square([tab_len + 3, tab_h + 2]);
+            // Bowden holder: bridges from the cradle block over the tab top
+            hull() {
+                translate([0, -noz_d, holder_z0]) cylinder(r = holder_r, h = holder_z1 - holder_z0);
+                translate([-holder_r, -(cradle_d1 + 1), holder_z0]) cube([2 * holder_r, 1.01, holder_z1 - holder_z0]);
+            }
+        }
+        translate([0, -noz_d, holder_z0 - 1]) cylinder(d = ptfe_bore, h = holder_z1 - holder_z0 + 2);
+        translate([0, -noz_d, holder_z1 - m10_depth]) cylinder(d = m10_pilot, h = m10_depth + 1);
+        dcyl(bolt_clear_d, cradle_d0 - 1, cradle_d0 + 3);   // M8 bolt tip
+        for (a = mount_angles) {
+            dcyl(m3_clear, cradle_d0 - 1, cradle_d1 + 1, mount_r * cos(a), mount_r * sin(a));
+            dcyl(counterbore_d, cradle_d1 - counterbore_h, cradle_d1 + 1, mount_r * cos(a), mount_r * sin(a));
+        }
+        for (i = [0, 1])
+            dcyl(tab_screw_pilot, tab_d0 - 9, tab_d0 + 1, tab_x0 + hole1_from_end + i * hole_pitch, tab_z);
+    }
+}
+
+// ---------------------------------------------------------------- reference ghosts
+module x1e_ghost() {
+    tb = tab_z - hole_up - tab_h / 2;
+    difference() {
+        translate([tab_x0, -tab_d1, tb]) cube([tab_len, tab_th, tab_h]);
+        for (i = [0, 1]) dcyl(3, tab_d0 - 1, tab_d1 + 1, tab_x0 + hole1_from_end + i * hole_pitch, tab_z);
+    }
+    translate([-heatsink_d / 2, -(hs_d + heatsink_w / 2), tb - heatsink_h]) cube([heatsink_d, heatsink_w, heatsink_h]);
+    translate([heatsink_d / 2, -(hs_d + fan_s / 2), tb - fan_s]) cube([fan_t, fan_s, fan_s]);
+    translate([-sock_x / 2, -(noz_d + sock_y / 2), tip_z + tip_out]) cube([sock_x, sock_y, sock_h]);
+    translate([0, -noz_d, tip_z]) cylinder(d1 = 0.8, d2 = 5, h = tip_out);
+}
+module plate_ghost() {
+    dslab(-plate_t, 0) polygon([[plate_right_x, plate_bottom_z], [plate_right_x, plate_top_z],
+        [-21, plate_top_z], [-21, -26], [-39, -26], [-39, plate_bottom_z]]);
+    dslab(0, bump_h) hull() for (p = bump_holes) translate(p) circle(r = bump_r);
+    translate([-21, plate_t, -21]) cube([42, 40, 42]);    // motor behind the plate
+    dcyl(8, -2.5, -0.5, ecc_x, ecc_z);                     // eccentric nut (recessed)
+}
+module belt_ghost() {
+    for (s = [-1, 1]) dslab(groove_d0, groove_d1) hull() {
+        translate([s * pulley_pitch_r * cos(tan_ang), pulley_pitch_r * sin(tan_ang)]) circle(d = 1.4);
+        translate([s * pitch_r * cos(tan_ang), pivot_z + pitch_r * sin(tan_ang)]) circle(d = 1.4);
+    }
+    dcyl(2 * pulley_pitch_r, groove_d0, groove_d1);        // 20T pulley teeth
+}
+
+module assembly() {
+    color("SteelBlue") bracket();
+    translate([0, 0, pivot_z]) rotate([0, -B, 0]) {
+        color("Orange") rotor();
+        color("Tomato") cradle();
+        color("DimGray") x1e_ghost();
+    }
+    color("Black") belt_ghost();
+    %plate_ghost();
+}
+
+if (part == "assembly") assembly();
+if (part == "bracket") rotate([-90, 0, 0]) bracket();          // back face down
+if (part == "jackview") {   // close-up: bracket, bump, and the M3x12 jack screw in place
+    color("SteelBlue") bracket();
+    color("Silver") dslab(0, bump_h) hull() for (p = bump_holes) translate(p) circle(r = bump_r);
+    color("Gold") translate([jack_x, -jack_dd, bump_holes[0][1] - bump_r]) mirror([0, 0, 1]) {
+        cylinder(d = 3, h = 12);                          // tip touching the bump's underside
+        translate([0, 0, 12]) cylinder(d = 5.5, h = 3);   // head down in the channel
+    }
+}
+if (part == "rotor") translate([0, 0, -rot_d0]) rotate([-90, 0, 0]) rotor();
+if (part == "cradle") translate([0, 0, -cradle_d0]) rotate([-90, 0, 0]) cradle();
+
+// NOT IN THIS DRAFT (next iteration, once the basics fit):
+//  - probe mount on the cradle (probe tip must reach further from the pivot than the rotor
+//    rim, ~lug_reach + margin, so it is the lowest point at the deploy angle)
+//  - tilt endstop switch + flag, and a hard stop a few degrees past it

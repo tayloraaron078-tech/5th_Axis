@@ -1,0 +1,5 @@
+
+custom_tabs:
+  - name: "🧪 Test Tab"
+    macros:
+      - M999
