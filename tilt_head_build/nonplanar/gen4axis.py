@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 gen4axis.py - G-code generator for the CR-10S Pro tilt head (X Y Z + tilt B).
 
@@ -194,10 +194,22 @@ def write_start(w, a, prime_from, prime_to, mode_line):
     w.emit("G1 Z25 F600")
     w.emit("G1 B0 F1200")
     w.emit(f"G1 X{prime_from[0]:.3f} Y{prime_from[1]:.3f} F{a.travel_speed * 60:.0f}")
-    w.set_start((prime_from[0], prime_from[1], 25.0, 0.0))
+    # 2026-12-09: the Bowden nozzle drains while it heats, so the old thin 60 mm line (no purge,
+    # and a retract before it) ran out before the nozzle was full and the first part printed
+    # empty. Now: go straight down (no retract), purge a blob slowly, then a fat line that
+    # thins out. At B0 carriage = tip, so these raw moves are tip moves too.
+    w.emit("G1 Z0.6 F600")
+    w.comment(f"purge {a.purge:.0f} mm of filament in place")
+    w.emit(f"G1 E{a.purge:.3f} F150")
+    w.e_total += a.purge
+    w.set_start((prime_from[0], prime_from[1], 0.6, 0.0))
     w.comment("prime line")
-    w.extrude_path([(prime_from[0], prime_from[1], 0.3, 0.0, 0.6, 0.3),
-                    (prime_to[0], prime_to[1], 0.3, 0.0, 0.6, 0.3)], speed=20, kind="prime")
+    dx = prime_to[0] - prime_from[0]
+    dy = prime_to[1] - prime_from[1]
+    k = min(1.0, 10.0 / max(1e-9, math.hypot(dx, dy)))   # first 10 mm: ramp from the blob down to 0.3
+    w.extrude_path([(prime_from[0], prime_from[1], 0.6, 0.0, 1.2, 0.6),
+                    (prime_from[0] + dx * k, prime_from[1] + dy * k, 0.3, 0.0, 1.0, 0.3),
+                    (prime_to[0], prime_to[1], 0.3, 0.0, 0.8, 0.3)], speed=15, kind="prime")
 
 
 def write_end(w, a):
@@ -329,14 +341,22 @@ def build_tile(a):
         loop += [pt(x, yb) for x in frange(xb, xa, -a.sample)]
         loop += [pt(xa, ya)]
         w.extrude_path(loop, speed=a.np_speed, kind="np")
-        # lines along Y: tilt and height are constant along each line
+        # lines along Y: tilt and height are constant along each line.
+        # 2026-12-09: each half is filled from its X edge UP to the crown. Laid -X -> +X all the
+        # way across, every line on the +X half went in downhill of the line just laid, and the
+        # nozzle face ploughed that line (tile_notilt came out rough on one half).
         ins = 1.5 * lw - 0.15 * lw
         xs = frange(x0 + ins, x1 - ins, lw)
-        pts = []
-        for j, x in enumerate(xs):
-            ya, yb = (y0 + lw, y1 - lw) if j % 2 == 0 else (y1 - lw, y0 + lw)
-            pts += [pt(x, ya), pt(x, yb)]
-        w.extrude_path(pts, speed=a.np_speed, kind="np_top" if k == n_np else "np")
+        rising = [x for x in xs if dsurf(x) >= 0.0]            # -X edge -> crown
+        falling = [x for x in xs if dsurf(x) < 0.0][::-1]      # +X edge -> crown
+        kind = "np_top" if k == n_np else "np"
+        for half in (rising, falling):
+            pts = []
+            for j, x in enumerate(half):
+                ya, yb = (y0 + lw, y1 - lw) if j % 2 == 0 else (y1 - lw, y0 + lw)
+                pts += [pt(x, ya), pt(x, yb)]
+            if pts:
+                w.extrude_path(pts, speed=a.np_speed, kind=kind)
 
     write_end(w, a)
     notes = [
@@ -532,12 +552,15 @@ def write_svg(path, w, arm, zs_k=3.0):
 # ------------------------------------------------------------------------ cli
 def common(p):
     p.add_argument("-o", "--out", help="output .gcode path")
-    p.add_argument("--arm", type=float, default=41.15, help="pivot to nozzle tip, mm (default 41.15)")
+    # 46.0 measured with armtest 2026-12-09 (0.6 nozzle; the design value 41.15 printed a 2.5 mm staircase).
+    p.add_argument("--arm", type=float, default=46.0, help="pivot to nozzle tip, mm (default 46.0, armtest 2026-12-09)")
     p.add_argument("--max-tilt", type=float, default=20.0,
                    help="refuse any |B| above this, deg (default 20: X1E sock limit)")
     p.add_argument("--x", type=float, default=150.0, help="part centre X")
     p.add_argument("--y", type=float, default=150.0, help="part centre Y")
-    p.add_argument("--nozzle-temp", type=int, default=210)
+    p.add_argument("--nozzle-temp", type=int, default=220)
+    p.add_argument("--purge", type=float, default=10.0,
+                   help="filament pushed out in place before the prime line, mm (Bowden drains while heating)")
     p.add_argument("--bed-temp", type=int, default=60)
     p.add_argument("--flow", type=float, default=1.0, help="extrusion multiplier")
     p.add_argument("--retract", type=float, default=4.0, help="retract length, mm (Bowden)")
@@ -557,7 +580,7 @@ def main(argv=None):
     p.add_argument("--angles", default="-15,0,15", help="tilt of each part, deg, front to back")
     p.add_argument("--seg-len", type=float, default=20.0, help="length of each part, mm")
     p.add_argument("--line-h", type=float, default=0.3, help="line height above the bed, mm")
-    p.add_argument("--line-w", type=float, default=0.5)
+    p.add_argument("--line-w", type=float, default=0.65)  # 0.6 nozzle (2026-12-09)
     p.add_argument("--speed", type=float, default=15.0, help="mm/s")
 
     p = sub.add_parser("tile", help="flat base with an arched top along X")
@@ -572,7 +595,7 @@ def main(argv=None):
     p.add_argument("--edge-h", type=float, default=2.0, help="non-planar part thickness at the X edges")
     p.add_argument("--max-layer-h", type=float, default=0.3, help="thickest non-planar layer (crown)")
     p.add_argument("--min-layer-h", type=float, default=0.08, help="refuse thinner non-planar layers")
-    p.add_argument("--line-w", type=float, default=0.45)
+    p.add_argument("--line-w", type=float, default=0.65)  # 0.6 nozzle (2026-12-09)
     p.add_argument("--sample", type=float, default=0.5, help="perimeter sampling along X, mm")
     p.add_argument("--first-speed", type=float, default=15.0)
     p.add_argument("--base-speed", type=float, default=30.0)
@@ -595,7 +618,7 @@ def main(argv=None):
     p.add_argument("--layer-h", type=float, default=0.2, help="layer height along the centerline")
     p.add_argument("--min-layer-h", type=float, default=0.08)
     p.add_argument("--max-layer-h", type=float, default=0.32)
-    p.add_argument("--line-w", type=float, default=0.45)
+    p.add_argument("--line-w", type=float, default=0.65)  # 0.6 nozzle (2026-12-09)
     p.add_argument("--seg-len", type=float, default=1.0, help="ring segment length, mm")
     p.add_argument("--first-speed", type=float, default=12.0)
     p.add_argument("--speed", type=float, default=15.0, help="mm/s")
