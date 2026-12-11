@@ -650,7 +650,8 @@ def common(p):
     p.add_argument("--purge", type=float, default=10.0,
                    help="filament pushed out in place before the prime line, mm (Bowden drains while heating)")
     p.add_argument("--bed-temp", type=int, default=60)
-    p.add_argument("--flow", type=float, default=1.0, help="extrusion multiplier")
+    p.add_argument("--flow", type=float, default=0.93,
+                   help="extrusion multiplier (default 0.93: 2026-12-11 tile test, 1.00 over-extruded the crown by ~1 mm)")
     p.add_argument("--retract", type=float, default=4.0, help="retract length, mm (Bowden)")
     p.add_argument("--retract-speed", type=float, default=35.0, help="mm/s")
     p.add_argument("--hop", type=float, default=2.0, help="travel clearance above the highest printed point, mm")
