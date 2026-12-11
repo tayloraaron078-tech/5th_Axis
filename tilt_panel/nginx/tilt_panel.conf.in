@@ -1,0 +1,9 @@
+# Tilt (B) panel for Fluidd: serves the panel at http://<printer>/tilt/
+# Written by tilt_panel/install.sh from tilt_panel/nginx/tilt_panel.conf.in.
+# Included from the Fluidd nginx site, so the panel shares Fluidd's origin and
+# its /websocket proxy to Moonraker (same access rules as Fluidd itself).
+location /tilt/ {
+    alias @PANEL_WEB_DIR@/;
+    index index.html;
+    add_header Cache-Control "no-cache";
+}

@@ -1,0 +1,8 @@
+# Scripts and configs run on the Linux host: always LF
+*.sh   text eol=lf
+*.cfg  text eol=lf
+*.in   text eol=lf
+*.py   text eol=lf
+*.js   text eol=lf
+*.html text eol=lf
+*.css  text eol=lf
