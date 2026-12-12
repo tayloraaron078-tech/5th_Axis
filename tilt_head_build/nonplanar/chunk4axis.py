@@ -1334,7 +1334,7 @@ def selftest():
             max_tip = max(max_tip, r.tip_from_carriage(*p1, b1)[2])
         check(worst_layer < 2e-3, f"map: extruded tips off their layer by {worst_layer:.4f} mm")
         check(worst_side < 2e-3, f"map: extruded tips outside the chunk loops by {worst_side:.4f} mm")
-        check(zfast <= 5.0 + 0.01, f"map: a move runs Z at {zfast:.3f} mm/s (cap 5)")
+        check(zfast <= a.max_z_speed + 0.01, f"map: a move runs Z at {zfast:.3f} mm/s (cap {a.max_z_speed:g})")
         check(not bc_low, f"map: B/C turned below the safe height: {bc_low[:3]}")
         check(wet_retract == 0, f"map: {wet_retract} extrusions while retracted")
         check(over_push == 0.0, f"map: unretracts push {over_push:.3f} mm more than was retracted (blob)")
@@ -1538,8 +1538,9 @@ def build_parser():
                    help="print on the bare bed: no table, top Z 0, centre 150 150 unless --c-centre; C must stay 0")
     m.add_argument("--table-radius", type=float, default=63.0,
                    help="table top radius, mm: the prime line goes outside it (126 mm prototype = 63)")
-    m.add_argument("--max-z-speed", type=float, default=5.0,
-                   help="Klipper max_z_velocity, mm/s: moves are slowed to it (default 5 until the Z test)")
+    m.add_argument("--max-z-speed", type=float, default=15.0,
+                   help="Klipper max_z_velocity, mm/s: moves are slowed to it (default 15: the Z test passed "
+                        "20 on 2026-12-12; must match printer.cfg)")
     m.add_argument("--safe-clearance", type=float, default=25.0,
                    help="carriage Z above the highest printed tip while B/C turn between chunks, mm")
     m.add_argument("--back-off", type=float, default=3.0, help="move away along the nozzle before lifting, mm")
