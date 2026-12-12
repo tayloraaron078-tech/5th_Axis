@@ -576,6 +576,204 @@ def build_pipe(a):
     return w, notes
 
 
+# ----------------------------------------------------------------------- horn
+def rounded_ngon(n, apo, rc, phi, seg):
+    """Closed convex outline: regular n-gon with apothem apo, corners rounded to radius rc,
+    a corner pointing at angle phi. rc >= apo gives a circle of radius apo. Insetting by d is
+    exactly rounded_ngon(n, apo - d, max(0, rc - d), ...). Points (p, q), roughly seg apart."""
+    rc = max(0.0, min(rc, apo))
+    half = math.pi / n
+    rcen = (apo - rc) / math.cos(half)          # corner arc centres
+    pts = []
+    for k in range(n):
+        c = phi + 2 * math.pi * k / n
+        cx, cy = rcen * math.cos(c), rcen * math.sin(c)
+        m = max(1, math.ceil(rc * 2 * half / seg)) if rc > 1e-9 else 0
+        for j in range(m + 1):
+            t = c - half + 2 * half * j / max(1, m)
+            pts.append((cx + rc * math.cos(t), cy + rc * math.sin(t)))
+        # straight edge to the next corner's arc
+        c2 = c + 2 * half
+        nx, ny = rcen * math.cos(c2) + rc * math.cos(c2 - half), rcen * math.sin(c2) + rc * math.sin(c2 - half)
+        ex, ey = pts[-1]
+        ne = max(1, math.ceil(math.hypot(nx - ex, ny - ey) / seg))
+        for j in range(1, ne):
+            pts.append((ex + (nx - ex) * j / ne, ey + (ny - ey) * j / ne))
+    # drop duplicates (rc = 0 or circle), start at the point nearest +q (the back seam)
+    clean = []
+    for p in pts:
+        if not clean or math.hypot(p[0] - clean[-1][0], p[1] - clean[-1][1]) > 1e-6:
+            clean.append(p)
+    if math.hypot(clean[0][0] - clean[-1][0], clean[0][1] - clean[-1][1]) < 1e-6:
+        clean.pop()
+    k0 = min(range(len(clean)), key=lambda i: abs(math.atan2(clean[i][0], clean[i][1])))
+    clean = clean[k0:] + clean[:k0]
+    return clean + [clean[0]]
+
+
+def _signed_dist(pt, poly):
+    """Signed distance from pt to a closed convex polygon (CCW or CW), + outside."""
+    best = 1e9
+    inside = True
+    area = sum(poly[i][0] * poly[i + 1][1] - poly[i + 1][0] * poly[i][1] for i in range(len(poly) - 1))
+    sg = 1.0 if area > 0 else -1.0
+    for i in range(len(poly) - 1):
+        ax, ay = poly[i]
+        bx, by = poly[i + 1]
+        dx, dy = bx - ax, by - ay
+        L2 = dx * dx + dy * dy
+        if L2 < 1e-12:
+            continue
+        t = max(0.0, min(1.0, ((pt[0] - ax) * dx + (pt[1] - ay) * dy) / L2))
+        best = min(best, math.hypot(pt[0] - ax - t * dx, pt[1] - ay - t * dy))
+        if sg * (dx * (pt[1] - ay) - dy * (pt[0] - ax)) < 0:
+            inside = False
+    return -best if inside else best
+
+
+def build_horn(a):
+    """Showpiece: a twisted hexagonal horn. A flared hex foot with a solid floor, a straight
+    stem, a 90 deg sweep toward +X, a short run, then a bell that flares and morphs from a
+    rounded hexagon into a circle, hanging sideways in mid-air. No supports: every layer is
+    square to the horn's axis and the nozzle follows it (B 0 -> -90). The hexagon twists
+    the whole way, so the facets spiral through the bend. One continuous path, like pipe."""
+    m = Machine(a.arm, a.max_tilt, arm_z=a.arm_z)
+    w = Writer(m, a)
+    lw = a.line_w
+    n = a.sides
+    rb = a.bend_radius
+    s_foot = a.foot_h
+    s1 = a.stem                          # bend starts (centerline height)
+    quarter = rb * math.pi / 2.0
+    s2 = s1 + quarter
+    s3 = s2 + a.run
+    s4 = s3 + a.bell_len
+    s_end = s4 + a.rim
+    x0 = a.x
+    if s_foot >= s1:
+        raise ValueError("--foot-h must be below --stem")
+    corner = a.apothem / math.cos(math.pi / n)
+    if rb < corner + 8.0:
+        raise ValueError("--bend-radius too small for the horn's corners")
+
+    def station(s):
+        if s <= s1:
+            return x0, s, 0.0, None
+        if s <= s2:
+            ph = (s - s1) / rb
+            return x0 + rb * (1 - math.cos(ph)), s1 + rb * math.sin(ph), math.degrees(ph), (x0 + rb, s1)
+        return x0 + rb + (s - s2), s1 + rb, 90.0, None
+
+    def smooth(u):
+        return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, u)))
+
+    def shape(s):
+        """apothem, corner radius, twist angle (rad) of the OUTER surface at s."""
+        apo, rc = a.apothem, a.corner
+        if s < s_foot:
+            apo = a.apothem + (a.foot_apothem - a.apothem) * (1.0 - smooth(s / s_foot))
+        elif s > s3:
+            u = min(1.0, (s - s3) / a.bell_len)
+            apo = a.apothem + (a.bell_apothem - a.apothem) * u ** a.bell_power
+            rc = a.corner + (apo - a.corner) * u ** 1.5
+        phi = math.radians(a.twist) * s / s_end + math.pi / 2.0
+        return apo, rc, phi
+
+    stations = [a.first_h]
+    while stations[-1] + a.layer_h <= s_end + 1e-9:
+        stations.append(stations[-1] + a.layer_h)
+
+    t_lo, t_hi = 1e9, 0.0
+    worst_over = 0.0
+    layers = []
+    prev_s = 0.0
+    prev_outer = None
+    end_outer = False                    # where the previous layer finished
+    for i, s in enumerate(stations):
+        cx, cz, alpha, axis = station(s)
+        ar = math.radians(alpha)
+        b = -alpha
+        vx, vz = math.cos(ar), -math.sin(ar)
+        ds = s - prev_s
+        prev_s = s
+        apo, rc, phi = shape(s)
+        floor = i < a.floor_layers
+        insets = []
+        k = 0
+        while True:
+            d = (k + 0.5) * lw
+            if apo - d < (0.5 * lw if floor else 0.0):
+                break
+            if not floor and k >= a.walls:
+                break
+            insets.append((d, lw))
+            k += 1
+        if i == 0:
+            insets = [(-(j + 0.5) * lw, lw) for j in range(a.brim)] + insets
+        # Inward = increasing inset d. Layer 1 and any layer after one that ended on the outside
+        # go inward; otherwise outward, so each layer starts right above where the last ended.
+        inward = i == 0 or end_outer
+        insets.sort(key=lambda r: r[0], reverse=not inward)
+        end_outer = not inward
+        outer2d = rounded_ngon(n, apo, rc, phi, a.seg_len)
+        if prev_outer is not None and ds > 1e-9:
+            for p2 in outer2d[::3]:
+                off = abs(_signed_dist(p2, prev_outer))
+                if axis is None:
+                    t = ds
+                else:
+                    px = cx + p2[0] * vx
+                    pz = cz + p2[0] * vz
+                    t = ds * math.hypot(px - axis[0], pz - axis[1]) / rb
+                worst_over = max(worst_over, math.degrees(math.atan2(off, t)))
+        prev_outer = outer2d
+        pts = []
+        for d, width in insets:
+            ring = rounded_ngon(n, apo - d, rc - d, phi, a.seg_len)
+            for (pp, qq) in ring:
+                px = cx + pp * vx
+                py = a.y + qq
+                pz = cz + pp * vz
+                if axis is None:
+                    t = ds
+                else:
+                    t = ds * math.hypot(px - axis[0], pz - axis[1]) / rb
+                t_lo, t_hi = min(t_lo, t), max(t_hi, t)
+                pts.append((px, py, pz, b, width, t))
+        layers.append(pts)
+
+    if t_lo < a.min_layer_h or t_hi > a.max_layer_h:
+        raise ValueError(f"layer thickness runs {t_lo:.3f}..{t_hi:.3f} mm in the bend, outside "
+                         f"--min-layer-h {a.min_layer_h} / --max-layer-h {a.max_layer_h}")
+    if worst_over > a.max_overhang:
+        raise ValueError(f"steepest overhang {worst_over:.1f} deg is past --max-overhang {a.max_overhang}")
+
+    foot_r = a.foot_apothem / math.cos(math.pi / n) + a.brim * lw
+    py_line = a.y - foot_r - 10.0
+    write_start(w, a, (x0 - 30.0, py_line), (x0 + 30.0, py_line), f"horn {n}-sided, twist {a.twist}")
+    w.comment(f"LAYER horn 1/{len(layers)}")
+    w.extrude_path(layers[0], speed=a.first_speed, kind="base")
+    w.emit(fan_cmd(a))
+    w.comment(f"LAYER horn 2..{len(layers)} as one continuous path")
+    rest = [p for lay in layers[1:] for p in lay]
+    w.extrude_path(rest, speed=a.speed, kind="np_top")
+    write_end(w, a)
+    cz_run = s1 + rb
+    notes = [
+        f"Horn: {n}-sided, twisting {a.twist:g} deg end to end, {a.walls} walls ({a.walls * lw:.2f} mm).",
+        f"Foot apothem {a.foot_apothem} -> stem {a.apothem} over {a.foot_h} mm ({a.floor_layers} solid floor "
+        f"layers), stem to {a.stem} mm, 90 deg bend (radius {rb}) toward +X, {a.run} mm run, "
+        f"{a.bell_len} mm bell to apothem {a.bell_apothem} (round), {a.rim} mm rim.",
+        f"{len(layers)} layers; in the bend {t_lo:.3f} (inside) to {t_hi:.3f} mm (outside); "
+        f"steepest overhang between layers {worst_over:.1f} deg.",
+        f"Bell axis {cz_run:.0f} mm above the bed, mouth {2 * a.bell_apothem:.0f} mm across, "
+        f"tip of the bell at X {x0 + rb + a.run + a.bell_len + a.rim:.0f}.",
+        "The bore runs unbroken from the bell to the floor: pour sand or BBs in through the bell "
+        "to weight the foot so it stands.",
+    ]
+    return w, notes
+
+
 def frange(start, stop, step):
     """Inclusive range for floats; the last value lands exactly on stop."""
     n = max(1, int(math.floor(abs(stop - start) / abs(step) + 1e-9)))
@@ -722,6 +920,35 @@ def main(argv=None):
     p.add_argument("--first-speed", type=float, default=12.0)
     p.add_argument("--speed", type=float, default=15.0, help="mm/s")
 
+    p = sub.add_parser("horn", help="showpiece: twisted hex horn, 90 deg sweep, bell hanging in mid-air")
+    common(p)
+    p.set_defaults(max_tilt=90.0, x=95.0, y=150.0)
+    p.add_argument("--sides", type=int, default=6)
+    p.add_argument("--twist", type=float, default=180.0, help="total twist foot to rim, deg")
+    p.add_argument("--apothem", type=float, default=11.0, help="stem: centre to flat, mm")
+    p.add_argument("--corner", type=float, default=2.5, help="stem corner radius, mm")
+    p.add_argument("--foot-apothem", type=float, default=22.0)
+    p.add_argument("--foot-h", type=float, default=22.0, help="height of the foot flare")
+    p.add_argument("--floor-layers", type=int, default=4, help="solid floor layers")
+    p.add_argument("--stem", type=float, default=45.0, help="height where the bend starts")
+    p.add_argument("--bend-radius", type=float, default=45.0)
+    p.add_argument("--run", type=float, default=12.0, help="straight run after the bend")
+    p.add_argument("--bell-len", type=float, default=55.0)
+    p.add_argument("--bell-apothem", type=float, default=27.0, help="bell mouth radius (round)")
+    p.add_argument("--bell-power", type=float, default=2.5, help="flare curve exponent")
+    p.add_argument("--rim", type=float, default=3.0, help="straight rim after the flare")
+    p.add_argument("--walls", type=int, default=2)
+    p.add_argument("--brim", type=int, default=4)
+    p.add_argument("--first-h", type=float, default=0.3)
+    p.add_argument("--layer-h", type=float, default=0.24)
+    p.add_argument("--min-layer-h", type=float, default=0.08)
+    p.add_argument("--max-layer-h", type=float, default=0.32)
+    p.add_argument("--max-overhang", type=float, default=45.0, help="refuse steeper wall overhangs, deg")
+    p.add_argument("--line-w", type=float, default=0.65)
+    p.add_argument("--seg-len", type=float, default=1.0)
+    p.add_argument("--first-speed", type=float, default=12.0)
+    p.add_argument("--speed", type=float, default=15.0, help="mm/s")
+
     a = ap.parse_args(argv)
     if a.arm_z is None:
         a.arm_z = a.arm
@@ -735,6 +962,10 @@ def main(argv=None):
     elif a.mode == "pipe":
         w, notes = build_pipe(a)
         default = "pipe.gcode"
+        zs_k = 1.0
+    elif a.mode == "horn":
+        w, notes = build_horn(a)
+        default = "horn.gcode"
         zs_k = 1.0
     else:
         w, notes, _ = build_tile(a)
