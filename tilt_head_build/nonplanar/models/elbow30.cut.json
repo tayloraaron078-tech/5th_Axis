@@ -1,0 +1,67 @@
+{
+ "source_stl": "elbow30.stl",
+ "chunk_file": "elbow30.chunks.json",
+ "plate": [
+  150,
+  150
+ ],
+ "c_sign": 1.0,
+ "b_limit": 90.0,
+ "model_volume_mm3": 21999.9999,
+ "chunks": [
+  {
+   "name": "base",
+   "parent": null,
+   "stl": "elbow30.chunk0_base.stl",
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "point": [
+    0,
+    0,
+    0
+   ],
+   "B": 0.0,
+   "C": 0.0,
+   "plane_at": [
+    150.0,
+    150.0
+   ],
+   "volume_mm3": 11999.9999,
+   "size": [
+    20.0,
+    20.0,
+    35.774
+   ]
+  },
+  {
+   "name": "arm",
+   "parent": "base",
+   "stl": "elbow30.chunk1_arm.stl",
+   "normal": [
+    0.4999999999066592,
+    0.0,
+    0.866025403838329
+   ],
+   "point": [
+    0,
+    0,
+    30.0
+   ],
+   "B": -30.0,
+   "C": 0.0,
+   "plane_at": [
+    150.0,
+    150.0
+   ],
+   "volume_mm3": 9999.9999,
+   "size": [
+    20.0,
+    20.0,
+    25.0
+   ]
+  }
+ ]
+}

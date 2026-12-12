@@ -1,0 +1,36 @@
+{
+ "plate": [
+  150,
+  150
+ ],
+ "note": "elbow block (PLAN_multidirectional stage 1): 20 mm column, arm at 30 deg toward +X (B -30), 25 mm long. Made by chunk4axis.py elbow.",
+ "chunks": [
+  {
+   "name": "base",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "point": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "arm",
+   "normal": [
+    0.5,
+    0,
+    0.866025404
+   ],
+   "point": [
+    0,
+    0,
+    30.0
+   ],
+   "parent": "base"
+  }
+ ]
+}

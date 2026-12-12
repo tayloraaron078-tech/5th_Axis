@@ -1,0 +1,6 @@
+{"plate": [150, 150],
+ "chunks": [
+  {"name": "leg",  "normal": [0, 0, 1], "point": [115, 150, 0]},
+  {"name": "run",  "normal": [1, 0, 0], "point": [140, 150, 55], "parent": "leg"},
+  {"name": "top",  "normal": [0, 0, 1], "point": [185, 150, 80], "parent": "run"}
+ ]}

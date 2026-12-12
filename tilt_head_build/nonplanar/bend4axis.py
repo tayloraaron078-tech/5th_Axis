@@ -397,14 +397,13 @@ def make_g4_args(a, temps):
     return ns
 
 
-def cmd_unflatten(a):
-    bend = load_bend(a.bend)
-    fg = FlatGcode(a.gcode)
-    ga = make_g4_args(a, fg.temps)
-    m = g4.Machine(ga.arm, ga.max_tilt, arm_z=ga.arm_z)
-    w = g4.Writer(m, ga)
+def parse_flat(fg):
+    """First pass over a slicer body (also used by chunk4axis.py map).
 
-    # ---- first pass: flat moves, first-layer extents (placement check), E mode
+    Returns (moves, fx): moves is a list of ("comment", text), ("raw", code) and
+    ("move", (from_xyz, to_xyz, e_relative_or_None, f_mm_per_min_or_None)); fx holds the XY of
+    every first-layer extrusion end (placement check). Refuses what the mapping cannot handle.
+    """
     pos = list(fg.start)
     e_abs_last = 0.0
     moves = []          # (kind, data)
@@ -476,9 +475,20 @@ def cmd_unflatten(a):
             moves.append(("raw", code))
             continue
         raise ValueError(f"unsupported command in the flat G-code: {code!r}")
-
     if not fx:
         raise ValueError("no extrusion on the first layer")
+    return moves, fx
+
+
+def cmd_unflatten(a):
+    bend = load_bend(a.bend)
+    fg = FlatGcode(a.gcode)
+    ga = make_g4_args(a, fg.temps)
+    m = g4.Machine(ga.arm, ga.max_tilt, arm_z=ga.arm_z)
+    w = g4.Writer(m, ga)
+
+    # ---- first pass: flat moves, first-layer extents (placement check), E mode
+    moves, fx = parse_flat(fg)
     cx = (min(p[0] for p in fx) + max(p[0] for p in fx)) / 2
     cy = (min(p[1] for p in fx) + max(p[1] for p in fx)) / 2
     if a.check_center:

@@ -1,0 +1,20 @@
+{
+ "note": "Tilt head for chunk4axis.py check. Copied from viewer/tilt_viewer.html DEFAULT_HEAD (2026-12-12): rough numbers from tilt_pivot.scad + PRINTER_REFERENCE.md, NOT measured on the printer. Frame: origin at the tilt pivot (arm above the tip at B0); u = +X at B0, y = +Y (toward the back), w = up. tilt:true parts turn with B. Boxes: min/max [u, y, w]. Cylinders: axis along Y, centre c [u, w], radius r, y span. xWorld = fixed world X span (the gantry beam). collide:false = not checked. Keep in step with the viewer's copy.",
+ "bed": {"x": [0, 300], "y": [-20, 290]},
+ "parts": [
+  {"name": "nozzle", "tilt": true, "collide": false, "min": [-2, -2, -46], "max": [2, 2, -43.5]},
+  {"name": "heater + sock", "tilt": true, "min": [-6.9, -7.4, -43.5], "max": [6.9, 7.4, -24]},
+  {"name": "heat break", "tilt": true, "min": [-3, -3, -24], "max": [3, 3, -19.9]},
+  {"name": "heatsink", "tilt": true, "min": [-12.5, -8, -19.9], "max": [12.5, 8, -1.4]},
+  {"name": "hotend fan", "tilt": true, "min": [12.5, -12.6, -23.3], "max": [22.5, 12.6, 2]},
+  {"name": "blower", "tilt": true, "min": [-20, -32, -21], "max": [20, -11.5, 19]},
+  {"name": "duct nose", "tilt": true, "min": [-7.2, -20, -36.2], "max": [7.2, -8, -21]},
+  {"name": "probe dock", "tilt": true, "min": [-34, -18, -30], "max": [-12, 0, -18]},
+  {"name": "cradle", "tilt": true, "type": "cyl", "c": [0, 0], "r": 19.5, "y": [8, 25]},
+  {"name": "rotor", "tilt": true, "type": "cyl", "c": [0, 0], "r": 25.4, "y": [25, 43]},
+  {"name": "pivot bracket", "tilt": false, "min": [-20, 43.4, -15], "max": [20, 52.4, 40]},
+  {"name": "plate", "tilt": false, "min": [-32, 52.4, 11], "max": [32, 55.6, 101]},
+  {"name": "tilt motor", "tilt": false, "min": [-21, 55.6, 59], "max": [21, 95.6, 101]},
+  {"name": "X gantry", "tilt": false, "xWorld": [-40, 380], "min": [0, 60, 45], "max": [0, 100, 105]}
+ ]
+}

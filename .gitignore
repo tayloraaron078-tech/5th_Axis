@@ -4,3 +4,6 @@ tilt_head_build/board_docs/
 # Duplicates
 20251121-221329.zip
 * (1).txt
+
+# Python bytecode cache
+__pycache__/

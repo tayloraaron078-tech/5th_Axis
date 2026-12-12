@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""
+ztest.py - Z speed ladder for the CR-10S Pro (two Z motors on one TMC2209, T8 leadscrews).
+
+    python ztest.py                       -> zspeed_test.gcode
+    python ztest.py --speeds 5 10 15 20   -> your own ladder
+    python ztest.py --help
+
+Why: Klipper's max_z_velocity is 5 mm/s (it came with the first config, 2025-08, Klipper's
+conservative Creality example value; never measured). Chunked and tilted printing moves Z on
+most walls, so this cap sets print time. This file finds the fastest Z that does not skip.
+
+What the file does (no heat, no filament, B held at 0):
+  1. G28 + _CHECK_TILT_READY, then a BASELINE paper check at two points, left and right.
+     Two points, because both Z motors share one driver: a skip on one side tilts the gantry.
+  2. For each speed in the ladder:
+       - long strokes Z 20 <-> 120 (full speed, both directions; lifting is the hard way),
+       - short 10 mm reversals (acceleration-limited, like tilted wall moves),
+       - diagonal X+Z zigzags whose Z part runs at the tier speed (what a chunk at B -45 does),
+     then the same two-point paper check. Each check first stops at Z 1.0 (look: a gap of
+     about 1 mm, nozzle NOT touching) and then goes down to Z 0.00 for the paper.
+  3. Ends parked at Z 30. Motors stay on and homed.
+
+Each check is a timed dwell, not PAUSE: Fluidd's PAUSE parks the head away from the check point.
+
+A tier PASSES when: no grinding / clicking / buzzing, and both paper checks feel the same as the
+baseline (light drag at 0.00). A tier FAILS when: noise, or paper loose / pinned, or left and
+right feel different. Lost steps when lifting fast leave the gantry LOWER than commanded, so the
+nozzle comes down onto the bed at the check: the 1 mm look stop is there to catch that. If the
+nozzle touches at the 1 mm stop, cancel the print.
+
+Use ~75% of the fastest passing speed as max_z_velocity (margin for cold grease, a warm driver,
+a heavier head at full tilt).
+"""
+
+import argparse
+import math
+import os
+import sys
+
+
+class Gcode:
+    def __init__(self, accel):
+        self.lines = []
+        self.pos = [None, None, None]
+        self.accel = accel           # max_z_accel; only used for the time estimate
+        self.seconds = 0.0
+
+    def emit(self, line):
+        self.lines.append(line)
+
+    def msg(self, text):
+        self.emit(f"M117 {text}")
+        self.emit(f'RESPOND PREFIX="ztest" MSG="{text}"')
+
+    def move(self, x=None, y=None, z=None, f=None):
+        """Absolute G1. f in mm/s. Time estimate: trapezoid with Z accel on the Z part."""
+        new = [self.pos[0] if x is None else x,
+               self.pos[1] if y is None else y,
+               self.pos[2] if z is None else z]
+        parts = []
+        for name, v in (("X", x), ("Y", y), ("Z", z)):
+            if v is not None:
+                parts.append(f"{name}{v:.3f}")
+        if f is not None:
+            parts.append(f"F{f * 60:.0f}")
+        self.emit("G1 " + " ".join(parts))
+        if None not in self.pos and f:
+            d = math.dist(self.pos, new)
+            if d > 0:
+                a = self.accel
+                t_acc = f / a
+                d_acc = f * t_acc          # accelerate + decelerate distance
+                self.seconds += (2 * math.sqrt(d / a) if d < d_acc else d / f + t_acc)
+        self.pos = new
+
+    def dwell(self, s):
+        self.emit("M400")
+        self.emit(f"G4 P{int(s * 1000)}")
+        self.seconds += s
+
+
+def paper_check(g, a, label):
+    for i, x in enumerate(a.check_x):
+        side = "LEFT" if i == 0 else ("RIGHT" if i == len(a.check_x) - 1 else f"point {i + 1}")
+        g.move(z=a.check_z_safe, f=5)            # 5 mm/s: the known-good speed
+        g.move(x=x, y=a.check_y, f=100)
+        g.move(z=1.0, f=2)
+        g.msg(f"{label} {side}: LOOK - about 1 mm gap, nozzle NOT touching ({a.look_s:.0f}s)")
+        g.dwell(a.look_s)
+        g.move(z=0.0, f=1)
+        g.msg(f"{label} {side}: PAPER at Z0.00 - light drag like baseline? ({a.paper_s:.0f}s)")
+        g.dwell(a.paper_s)
+        g.move(z=a.check_z_safe, f=5)
+
+
+def tier(g, a, v):
+    lo, hi = a.z_low, a.z_high
+    g.move(z=lo, f=5)
+    g.move(x=a.x_mid, y=a.check_y, f=100)
+    g.msg(f"Z {v:g} mm/s: long strokes {lo:g}<->{hi:g}")
+    for _ in range(a.strokes):
+        g.move(z=hi, f=v)
+        g.move(z=lo, f=v)
+    g.msg(f"Z {v:g} mm/s: 10 mm reversals")
+    for _ in range(a.reversals):
+        g.move(z=lo + 10, f=v)
+        g.move(z=lo, f=v)
+    # Diagonal: equal X and Z (45 deg), feed set so the Z component runs at v.
+    g.msg(f"Z {v:g} mm/s: 45 deg X+Z zigzag")
+    f_diag = v * math.sqrt(2.0)
+    x0 = a.x_mid - 20
+    g.move(x=x0, z=lo, f=50)
+    for _ in range(a.zigzags):
+        g.move(x=x0 + 40, z=lo + 40, f=f_diag)
+        g.move(x=x0, z=lo, f=f_diag)
+    g.move(z=lo, f=5)
+
+
+def build(a):
+    g = Gcode(a.z_accel)
+    g.emit("; zspeed_test.gcode - generated by ztest.py")
+    g.emit(f"; speeds (mm/s): {' '.join(f'{v:g}' for v in a.speeds)}")
+    g.emit(f"; per tier: {a.strokes} strokes Z{a.z_low:g}<->{a.z_high:g}, {a.reversals} x 10 mm reversals,"
+           f" {a.zigzags} x 45 deg zigzags, then paper checks at X{a.check_x} Y{a.check_y:g}")
+    g.emit("; BEFORE RUNNING:")
+    g.emit(";   1. printer.cfg [printer] max_z_velocity: 25 (temporarily), then FIRMWARE_RESTART.")
+    g.emit(";      Klipper silently caps every Z move at max_z_velocity: with 5, every tier runs at 5.")
+    g.emit(";   2. Bed clear at the check points and under the strokes. TURNTABLE OFF THE BED: the strokes")
+    g.emit(";      go down to Z20 at X150 Y150, inside the table. Probe OFF. Nozzle cold and clean")
+    g.emit(";      (G28 refuses above 150 C; plastic on the tip shifts the Z switch reading).")
+    g.emit(";   3. A sheet of paper. Stand at the printer for the whole run.")
+    g.emit("; AFTER: set max_z_velocity to ~75% of the fastest tier that passed, FIRMWARE_RESTART.")
+    est_line = len(g.lines)
+    g.emit("")
+    g.emit("M107")
+    g.emit("G28")
+    g.emit("_CHECK_TILT_READY")
+    g.emit("G90")
+    g.emit("G1 Z25 F300")
+    g.pos[2] = 25.0
+    g.emit("G1 B0 F1200")
+    g.emit("G1 X150 Y150 F6000")
+    g.pos[0], g.pos[1] = 150.0, 150.0
+    g.msg("Z speed test: BASELINE checks (all moves 5 mm/s or slower)")
+    paper_check(g, a, "BASELINE")
+    for v in a.speeds:
+        tier(g, a, v)
+        paper_check(g, a, f"After {v:g} mm/s")
+    g.move(z=30, f=5)
+    g.move(x=150, y=150, f=100)
+    g.msg("Z speed test done. Set max_z_velocity ~75% of the fastest passing tier.")
+    g.emit("M400")
+    mins = g.seconds / 60.0
+    g.lines.insert(est_line, f"; estimated time: {mins:.0f} min (Z accel {a.z_accel:g}; checks included)")
+    return g, mins
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--speeds", type=float, nargs="+", default=[5, 8, 10, 12, 15, 18, 20],
+                   help="Z speeds to test in mm/s, slowest first (default 5 8 10 12 15 18 20)")
+    p.add_argument("--z-accel", type=float, default=100.0, help="max_z_accel for the time estimate")
+    p.add_argument("--z-low", type=float, default=20.0)
+    p.add_argument("--z-high", type=float, default=120.0)
+    p.add_argument("--strokes", type=int, default=3, help="long up+down strokes per tier")
+    p.add_argument("--reversals", type=int, default=10, help="10 mm up+down reversals per tier")
+    p.add_argument("--zigzags", type=int, default=5, help="45 deg X+Z up+down zigzags per tier")
+    p.add_argument("--check-x", type=float, nargs="+", default=[30.0, 270.0],
+                   help="paper check X positions (default 30 270: left and right)")
+    p.add_argument("--check-y", type=float, default=150.0)
+    p.add_argument("--check-z-safe", type=float, default=5.0)
+    p.add_argument("--x-mid", type=float, default=150.0)
+    p.add_argument("--look-s", type=float, default=8.0, help="seconds at the 1 mm look stop")
+    p.add_argument("--paper-s", type=float, default=25.0, help="seconds at the Z0 paper stop")
+    p.add_argument("-o", "--output", default=None)
+    a = p.parse_args(argv)
+
+    if sorted(a.speeds) != a.speeds or a.speeds[0] <= 0:
+        p.error("--speeds must be positive and slowest first")
+    if a.z_high > 380 or a.z_low < 10 or a.z_high - a.z_low < 40:
+        p.error("need 10 <= z-low, z-high <= 380 and at least 40 mm of stroke")
+    for x in a.check_x + [a.x_mid - 20, a.x_mid + 20]:
+        if not 0.0 <= x <= 295.0:
+            p.error(f"X {x} is outside 0..295")
+    if not 0.0 <= a.check_y <= 250.0:
+        p.error("check-y outside 0..250")
+
+    g, mins = build(a)
+    out = a.output or os.path.join(os.path.dirname(os.path.abspath(__file__)), "zspeed_test.gcode")
+    with open(out, "w", newline="\n") as fh:
+        fh.write("\n".join(g.lines) + "\n")
+    print(f"wrote {out}: {len(g.lines)} lines, ~{mins:.0f} min, speeds {a.speeds}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
