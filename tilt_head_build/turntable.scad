@@ -39,7 +39,8 @@ gt2_pld = 0.254;     // pitch line -> tooth tip (same as tilt_pivot.scad)
 gt2_tooth_h = 0.85;  // groove depth: tilt rim was 0.75 and the belt rode high, so a bit deeper
 gt2_groove_r = 0.65; // tilt rim was 0.60
 belt_w = 6; rim_w = 7.5; fl_t = 1.2; fl_h = 1.6;   // rim width, belt flange thickness / height
-slot_back = 4; slot_fwd = 2;   // motor travel toward / away from the table (printed rim runs large)
+slot_back = 2; slot_fwd = 8;   // motor travel toward / away from the table. Prototype 2026-12-13: +2 was barely
+                               // enough to tension the 260 loop, so the travel now runs mostly AWAY from the hub
 
 /* [Bearings and bolt] */
 brg_od = 22; brg_id = 8; brg_w = 7; brg_fit = 0.15;   // 608-2RS
@@ -92,7 +93,8 @@ motor_s = 42.3; motor_hole = 31 / 2;
 tower_x = motor_s / 2 + 0.5;
 tower_y0 = motor_y - motor_s / 2 - slot_back - 2;
 tower_y1 = motor_y + motor_s / 2 + slot_fwd + 2;
-holes = [[-24, -20], [24, -20], [-tower_x - wall_t - 5, tower_y1 - 7], [tower_x + wall_t + 5, tower_y1 - 7]];
+hole_y_back = 95.8;   // fixed (prototype base = drilling template); was tower_y1 - 7 with the old slots
+holes = [[-24, -20], [24, -20], [-tower_x - wall_t - 5, hole_y_back], [tower_x + wall_t + 5, hole_y_back]];
 sw_y = -(cam_r0 + sw_gap + btn_up);     // switch body face toward the hub (button points +Y)
 
 echo(str("Motor shaft at Y ", motor_y, " (260 mm loop). Belt plane Z ", belt_z,
