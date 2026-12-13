@@ -7,7 +7,21 @@ model in an ordinary slicer (Forca), and bending the G-code back.
     python bend4axis.py flatten models/pipe_real.stl -> models/pipe_real.flat.stl
     (slice the .flat.stl in Forca with the object centred on the bend origin, export G-code)
     python bend4axis.py unflatten flat.gcode --bend models/pipe.bend.json -> flat_4axis.gcode
-    python bend4axis.py check flat_4axis.gcode --bend models/pipe.bend.json --stl models/pipe_real.stl
+    python bend4axis.py check flat_4axis.gcode --flat models/pipe_real.flat.stl
+    python bend4axis.py air flat_4axis.gcode          -> flat_4axis_AIR.gcode (cold, no E)
+    python bend4axis.py bar                            -> models/elbow_curved.stl / .flat.stl / .bend.json
+    python bend4axis.py selftest
+
+Curved layers replaced chunking on 2026-12-12: a chunked elbow snapped at its seam, because
+the outer walls must run unbroken through a bend. Here every layer is a full cross-section,
+laid on the layer printed seconds before.
+
+unflatten writes a '; bend4axis-rig' line (arm, tilt limit, Z speed, the bend itself) that check
+and air read. The bed heater is retired: bed temperature is --bed-temp (0), Forca's M140/M190 are
+forced to it. Forca's SET_PRESSURE_ADVANCE is carried over. check replays the file: extruded tips
+against the flat model, machine limits, Z speed / time, and head poses (head_model.json, as in
+chunk4axis check) against the bed and the plastic already printed (the model as real-space
+voxels, each tagged with the layer that prints it).
 
 How it works (milestone 1: a sweep along a centerline in the XZ plane)
   The bend is a centerline that starts on the bed at (x0, y0) heading straight up and is made
@@ -336,6 +350,7 @@ def cmd_flatten(a):
 
 # --------------------------------------------------------------- unflatten
 NUM = re.compile(r"([A-Z])(-?\d*\.?\d+)")
+RIG_TAG = "; bend4axis-rig "
 
 
 class FlatGcode:
@@ -484,11 +499,28 @@ def cmd_unflatten(a):
     bend = load_bend(a.bend)
     fg = FlatGcode(a.gcode)
     ga = make_g4_args(a, fg.temps)
+    ga.bed_temp = int(a.bed_temp)       # the bed heater is retired: Forca's bed temperatures are not used
     m = g4.Machine(ga.arm, ga.max_tilt, arm_z=ga.arm_z)
     w = g4.Writer(m, ga)
+    # Forca sends the filament's pressure advance in its start block, which unflatten replaces
+    pa = next((ln.split(";", 1)[0].strip() for ln in fg.lines if ln.startswith("SET_PRESSURE_ADVANCE")), None)
 
     # ---- first pass: flat moves, first-layer extents (placement check), E mode
     moves, fx = parse_flat(fg)
+    # Filament shrink compensation: Forca scales the plate's X/Y by 100/shrink% about X0 Y0, which
+    # also moves the part off the bend origin (12-12: 99.725% put a part at X150 at X150.41). Plastic
+    # shrinks within a layer, so keep Forca's in-layer scale but move it back onto the centerline:
+    # flat X/Y - (k - 1) * origin  (= the design scaled by k about the bend origin).
+    shrink = next((float(m_.group(1)) for ln in fg.lines
+                   for m_ in [re.match(r";\s*filament_shrink\s*=\s*([\d.]+)%", ln)] if m_), 100.0)
+    k_xy = 100.0 / shrink
+    if abs(k_xy - 1.0) > 1e-9:
+        ox, oy = (k_xy - 1.0) * bend.x0, (k_xy - 1.0) * bend.y0
+
+        def unshift(p):
+            return (None if p[0] is None else p[0] - ox, None if p[1] is None else p[1] - oy, p[2])
+        moves = [(k_, (unshift(d_[0]), unshift(d_[1]), d_[2], d_[3]) if k_ == "move" else d_) for k_, d_ in moves]
+        fx = [(x_ - ox, y_ - oy) for x_, y_ in fx]
     cx = (min(p[0] for p in fx) + max(p[0] for p in fx)) / 2
     cy = (min(p[1] for p in fx) + max(p[1] for p in fx)) / 2
     if a.check_center:
@@ -504,6 +536,8 @@ def cmd_unflatten(a):
     start_prime = (bend.x0 - 30.0, bend.y0 - 30.0)
     g4.write_start(w, ga, start_prime, (bend.x0 + 30.0, bend.y0 - 30.0),
                    f"bend4axis unflatten {os.path.basename(a.gcode)}")
+    if pa:
+        w.emit(pa + " ; from the flat file")
     # the slicer's own fan / temperature commands follow in the body
     w.emit("; ---- body (flat G-code from " + os.path.basename(a.gcode) + " mapped through the bend)")
     # Go straight from the prime line to where the first extrusion starts. The slicer's own XYZ
@@ -526,6 +560,8 @@ def cmd_unflatten(a):
             w.comment(d)
             continue
         if kind == "raw":
+            if d.split()[0] in ("M140", "M190"):
+                d = f"{d.split()[0]} S{ga.bed_temp}"     # Forca's later-layer bed temp: the bed is --bed-temp
             w.emit(d)
             continue
         p_from, p_to, e, f = d
@@ -590,13 +626,17 @@ def cmd_unflatten(a):
         raise ValueError(f"real layers run {stats['h_min']:.3f}..{stats['h_max']:.3f} mm, outside "
                          f"{a.min_layer_h}..{a.max_layer_h}: change the flat layer height in Forca")
     out = a.out or os.path.splitext(a.gcode)[0] + "_4axis.gcode"
+    rig = {"arm": ga.arm, "arm_z": ga.arm_z, "max_tilt": ga.max_tilt, "max_z_speed": a.max_z_speed,
+           "bend": bend.spec}
     header = [
         f"; bend4axis unflatten: {os.path.basename(a.gcode)} through {os.path.basename(a.bend)}",
+        RIG_TAG + json.dumps(rig, separators=(",", ":")),
         f"; real layers {stats['h_min']:.3f}..{stats['h_max']:.3f} mm (stretch J {stats['j_min']:.3f}.."
         f"{stats['j_max']:.3f}), first layer centred X{cx:.2f} Y{cy:.2f}",
         f"; filament {w.e_total:.1f} mm (~{w.e_total * g4.FIL_AREA * 1.24 / 1000:.2f} g PLA), "
         f"max |B| {w.max_b:.2f} deg, {len(w.out)} lines",
         f"; arm {ga.arm} mm, nozzle {ga.nozzle_temp} C, bed {ga.bed_temp} C; extrusion = Forca's E x J (no extra flow factor)",
+        f"; filament shrink {shrink:g}%: Forca's X/Y scale {k_xy:.6f} kept, re-centred on the bend origin",
     ]
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(header + w.out) + "\n")
@@ -608,47 +648,453 @@ def cmd_unflatten(a):
 
 
 # ------------------------------------------------------------------- check
+def rig_from_lines(lines):
+    for ln in lines[:20]:
+        if ln.startswith(RIG_TAG):
+            return json.loads(ln[len(RIG_TAG):])
+    return None
+
+
+class RealGrid:
+    """The model in real space as voxels (cube `step`), each holding its flat z: the layer that
+    prints it. A head point hits plastic when its voxel exists and that layer is already printed."""
+
+    def __init__(self, bend, flat_tris, step=0.5):
+        import chunkmesh as cm
+        self.step = step
+        self.solid = cm.ColumnSolid(flat_tris, min(step, 0.5))
+        fb = self.solid.bbox
+        # real bounding box: the flat box's edges mapped through the bend, every 0.5 mm of flat z
+        pts = []
+        zs = [fb[4] + (fb[5] - fb[4]) * i / max(1, math.ceil((fb[5] - fb[4]) / 0.5))
+              for i in range(max(1, math.ceil((fb[5] - fb[4]) / 0.5)) + 1)]
+        for z in zs:
+            for x in (fb[0], fb[1]):
+                for y in (fb[2], fb[3]):
+                    pts.append(bend.to_real(x, y, z)[:3])
+        self.lo = [min(p[i] for p in pts) - step for i in range(3)]
+        self.hi = [max(p[i] for p in pts) + step for i in range(3)]
+        n = [math.ceil((self.hi[i] - self.lo[i]) / step) for i in range(3)]
+        self.cells = {}
+        for i in range(n[0]):
+            px = self.lo[0] + (i + 0.5) * step
+            for k in range(n[2]):
+                pz = self.lo[2] + (k + 0.5) * step
+                for j in range(n[1]):
+                    py = self.lo[1] + (j + 0.5) * step
+                    f = self.flat_of((px, py, pz), bend)
+                    if f is not None and self.solid.inside(f):
+                        self.cells[(i, j, k)] = f[2]
+
+    @staticmethod
+    def flat_of(p, bend):
+        """Flat point of a real point, or None where the bend does not map it one to one."""
+        try:
+            f = bend.to_flat(*p)
+        except ValueError:
+            return None
+        r = bend.to_real(*f)
+        if abs(r[0] - p[0]) + abs(r[1] - p[1]) + abs(r[2] - p[2]) > 1e-3:
+            return None
+        return f
+
+    def layer_at(self, p):
+        """Flat z of the plastic at real point p, or None if p is not in the model."""
+        if not (self.lo[0] <= p[0] < self.hi[0] and self.lo[1] <= p[1] < self.hi[1] and self.lo[2] <= p[2] < self.hi[2]):
+            return None
+        return self.cells.get((int((p[0] - self.lo[0]) / self.step), int((p[1] - self.lo[1]) / self.step),
+                               int((p[2] - self.lo[2]) / self.step)))
+
+
+class BendChecker:
+    """Replays a 4-axis file: extruded tips against the model (in flat space), machine limits,
+    Z speed / time, and head poses (head_model.json, same as chunk4axis check) against the bed and
+    the plastic printed so far."""
+
+    DIRS = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1) if (dx, dy, dz) != (0, 0, 0)]
+
+    def __init__(self, a, lines):
+        import chunk4axis as c4                     # here, not at the top: chunk4axis imports this file
+        self.a = a
+        rig = rig_from_lines(lines)
+        if rig is None and not a.bend:
+            raise ValueError("no '; bend4axis-rig' line in the file: pass --bend (and --arm) for an older file")
+        self.rig = rig or {"arm": a.arm, "arm_z": a.arm, "max_tilt": 90.0, "max_z_speed": 15.0}
+        self.bend = load_bend(a.bend) if a.bend else SweepXZ(rig["bend"])
+        if a.max_z_speed is None:
+            a.max_z_speed = self.rig["max_z_speed"]
+        self.m = g4.Machine(self.rig["arm"], self.rig["max_tilt"], arm_z=self.rig["arm_z"])
+        self.grid = RealGrid(self.bend, read_stl(a.flat), a.grid_step) if a.flat else None
+        self.head = c4.Head(a.head, a.margin) if self.grid else None
+        self.assume_all_printed = False             # selftest control: every voxel counts as printed
+
+    def pose_hits(self, X, Y, Z, B, printed_z):
+        arm_z = self.m.arm_z
+        th = math.radians(-B)
+        c_, s_ = math.cos(th), math.sin(th)
+        g = self.grid
+        bedx, bedy = self.head.bed["x"], self.head.bed["y"]
+        hits = []
+        for part in self.head.parts:
+            def to_m(u, y, w):
+                if part["tilt"]:
+                    u, w = u * c_ + w * s_, -u * s_ + w * c_
+                return (u if part["xworld"] else X + u, Y + y, Z + arm_z + w)
+
+            if part["xworld"]:
+                cm_ = [to_m(x, y, w) for x in part["xworld"] for (_, y, w) in part["corners"]]
+            else:
+                cm_ = [to_m(*q) for q in part["corners"]]
+            lo = [min(p[i] for p in cm_) for i in range(3)]
+            hi = [max(p[i] for p in cm_) for i in range(3)]
+            near_bed = lo[2] < 0.0
+            near_part = printed_z is not None and all(hi[i] >= g.lo[i] and lo[i] <= g.hi[i] for i in range(3))
+            if not (near_bed or near_part):
+                continue
+            if part["xworld"]:
+                x0, x1 = part["xworld"]
+                if near_part and not near_bed:
+                    x0, x1 = max(x0, g.lo[0]), min(x1, g.hi[0])
+                nx = max(1, math.ceil((x1 - x0) / 2.0))
+                samples = [(x0 + (x1 - x0) * i / nx, y, w) for i in range(nx + 1) for (y, w) in part["yz"]]
+            else:
+                samples = part["samples"]
+            hit = None
+            for q in samples:
+                m = to_m(*q)
+                if near_bed and m[2] < -0.05 and bedx[0] <= m[0] <= bedx[1] and bedy[0] <= m[1] <= bedy[1]:
+                    hit = "bed"
+                    break
+                if near_part:
+                    fz = g.layer_at(m)
+                    if fz is not None and (self.assume_all_printed or fz <= printed_z + 1e-6):
+                        hit = "the part"
+                        break
+            if hit:
+                hits.append((part["name"], hit))
+        return hits
+
+    def tip_outside(self, tip):
+        """Distance class (mm) of an extruded tip from the model, 0 if inside."""
+        sol, bend = self.grid.solid, self.bend
+        f = RealGrid.flat_of(tip, bend)
+        if f is not None and sol.inside(f):
+            return 0.0, f
+        for r in (0.25, 0.5, 1.0, 2.0, 4.0):
+            for d in self.DIRS:
+                L = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2)
+                q = RealGrid.flat_of((tip[0] + r * d[0] / L, tip[1] + r * d[1] / L, tip[2] + r * d[2] / L), bend)
+                if q is not None and sol.inside(q):
+                    return r, f
+        return 99.0, f
+
+    def run(self, lines):
+        a, m, bend = self.a, self.m, self.bend
+        arm, arm_z = m.arm, m.arm_z
+        pos, b, f = [None, None, None], 0.0, None
+        printed_z, first_z = None, None
+        self.events, self.limit_bad = {}, []
+        self.n_pose = self.n_tip = self.n_out = self.n_brim = 0
+        self.worst, self.worst_line, self.worst_b = 0.0, None, 0.0
+        seconds, max_vz, b_rng, e_total = 0.0, 0.0, [0.0, 0.0], 0.0
+        kind = ""
+        for ln_no, ln in enumerate(lines, 1):
+            if ln.startswith("; TYPE:"):
+                kind = ln[7:].strip()                   # unflatten keeps Forca's ;TYPE: markers
+                continue
+            code = ln.split(";", 1)[0].strip()
+            if not code:
+                continue
+            word = code.split()[0]
+            if word == "G28":
+                pos = [None, None, None]
+                continue
+            if word not in ("G0", "G1"):
+                continue
+            vals = {k: float(v) for k, v in NUM.findall(code)}
+            new = list(pos)
+            for i, ax in enumerate("XYZ"):
+                if ax in vals:
+                    new[i] = vals[ax]
+            nb = vals.get("B", b)
+            f = vals.get("F", f)
+            e = vals.get("E")
+            if None in pos or None in new:
+                pos, b = new, nb
+                continue
+            d = math.dist(pos, new)
+            dz = abs(new[2] - pos[2])
+            if f:
+                if d > 1e-9:
+                    max_vz = max(max_vz, f / 60.0 * dz / d)
+                    seconds += max(d / (f / 60.0), dz / a.max_z_speed if a.max_z_speed > 0 else 0.0)
+                elif abs(nb - b) > 1e-9:
+                    seconds += abs(nb - b) / (f / 60.0)
+            for i, ax in enumerate("XYZ"):
+                lo_, hi_ = m.lims[ax]
+                if not lo_ - 1e-6 <= new[i] <= hi_ + 1e-6:
+                    self.limit_bad.append(f"line {ln_no}: {ax}{new[i]:.3f} outside {lo_}..{hi_}")
+            if abs(nb) > m.max_tilt + 1e-6:
+                self.limit_bad.append(f"line {ln_no}: B{nb:.3f} past {m.max_tilt}")
+            b_rng = [min(b_rng[0], nb), max(b_rng[1], nb)]
+            r = math.radians(nb)
+            tip = (new[0] + arm * math.sin(r), new[1], new[2] + arm_z * (1 - math.cos(r)))
+            if e is not None and e > 0 and d > 1e-9:
+                e_total += e
+                if self.grid:
+                    self.n_tip += 1
+                    dist, fl = self.tip_outside(tip)
+                    if first_z is None and fl is not None:
+                        first_z = fl[2]
+                    if dist == 0.0:
+                        printed_z = fl[2] if printed_z is None else max(printed_z, fl[2])
+                        al = bend.station(fl[2])[2]
+                        self.worst_b = max(self.worst_b, abs(nb + math.degrees(al)))
+                    elif kind in ("Skirt", "Brim") or (fl is not None and first_z is not None and fl[2] <= first_z + 0.05):
+                        self.n_brim += 1            # prime line, Forca's skirt (can be 2+ layers tall), brim
+                    elif dist > a.tip_tol:
+                        self.n_out += 1
+                        if dist > self.worst:
+                            self.worst, self.worst_line = dist, ln_no
+            if self.grid:
+                t0 = (pos[0] + arm * math.sin(math.radians(b)), pos[1], pos[2] + arm_z * (1 - math.cos(math.radians(b))))
+                n = max(1, math.ceil(math.dist(t0, tip) / a.pose_step), math.ceil(abs(nb - b)))
+                for i in range(1, n + 1):
+                    s = i / n
+                    hits = self.pose_hits(pos[0] + (new[0] - pos[0]) * s, pos[1] + (new[1] - pos[1]) * s,
+                                          pos[2] + (new[2] - pos[2]) * s, b + (nb - b) * s, printed_z)
+                    self.n_pose += 1
+                    for key in hits:
+                        ev = self.events.setdefault(key, [])
+                        if ev and self.n_pose - ev[-1][3] <= 300:
+                            ev[-1][1], ev[-1][3] = ln_no, self.n_pose
+                            ev[-1][2] += 1
+                        else:
+                            ev.append([ln_no, ln_no, 1, self.n_pose])
+            pos, b = new, nb
+        self.seconds, self.max_vz, self.b_rng, self.e_total = seconds, max_vz, b_rng, e_total
+
+    def report(self):
+        a, out, ok = self.a, [], True
+        out.append(f"arm {self.m.arm} / arm_z {self.m.arm_z}; B {self.b_rng[0]:+.1f}..{self.b_rng[1]:+.1f}; "
+                   f"fastest Z in the file {self.max_vz:.2f} mm/s (cap {a.max_z_speed:g}, Klipper slows faster moves); "
+                   f"time ~{self.seconds / 3600:.2f} h with the Z cap, no acceleration")
+        out.append(f"extruded {self.e_total:.1f} mm of filament (~{self.e_total * g4.FIL_AREA * 1.24 / 1000:.2f} g PLA)")
+        if self.limit_bad:
+            ok = False
+            out.append(f"MACHINE LIMITS: {len(self.limit_bad)} problems, first: {self.limit_bad[0]}")
+        if not self.grid:
+            out.append("no --flat model given: tips and head collisions NOT checked")
+            return ok, out
+        line = (f"{self.n_tip} extrusions: {self.n_out} more than {a.tip_tol:g} mm outside the model; "
+                f"{self.n_brim} prime line / skirt / brim points outside it (expected); "
+                f"nozzle vs layer normal worst {self.worst_b:.3f} deg")
+        if self.n_out:
+            ok = False
+            line += f" (worst {'> 4' if self.worst > 4 else self.worst} mm, line {self.worst_line})"
+        out.append(line)
+        if self.events:
+            ok = False
+            out.append(f"COLLISIONS ({self.n_pose} head poses checked):")
+            for (part, what), evs in sorted(self.events.items(), key=lambda kv: kv[1][0][0]):
+                for first, last, n, _ in evs[:5]:
+                    out.append(f"  {part} <-> {what}: lines {first}..{last} ({n} poses)")
+                if len(evs) > 5:
+                    out.append(f"  {part} <-> {what}: {len(evs) - 5} more stretches")
+        else:
+            out.append(f"no collisions ({self.n_pose} head poses checked against the bed and the plastic printed so far)")
+        out.append("A clear result is only as good as head_model.json (rough, not measured): air-run before printing.")
+        return ok, out
+
+
 def cmd_check(a):
-    """Replay a 4-axis file: tip by forward kinematics, back to flat space through the bend.
-    Reports how far the extruded tip strays from the model's walls and from the layer normal."""
-    bend = load_bend(a.bend)
-    tris = read_stl(a.stl) if a.stl else None
-    pos = {"X": 0.0, "Y": 0.0, "Z": 0.0, "B": 0.0}
-    worst_b = 0.0
-    e_tot = 0.0
-    n = 0
-    radii = []
-    for ln in open(a.gcode, encoding="utf-8"):
-        if not ln.startswith("G1"):
-            continue
-        vals = {k: float(v) for k, v in NUM.findall(ln.split(";")[0])}
-        for k in "XYZB":
-            if k in vals:
-                pos[k] = vals[k]
-        e = vals.get("E", 0.0)
-        if e <= 0 or not any(k in vals for k in "XYZ"):
-            continue
-        r = math.radians(pos["B"])
-        xt = pos["X"] + a.arm * math.sin(r)
-        zt = pos["Z"] + a.arm * (1 - math.cos(r))
-        if zt < 1.0 and abs(pos["B"]) < 1e-6 and pos["Y"] < bend.y0 - 20:
-            continue                       # prime line
-        xf, yf, zf = bend.to_flat(xt, pos["Y"], zt)
-        al = bend.station(zf)[2]
-        worst_b = max(worst_b, abs(pos["B"] + math.degrees(al)))
-        radii.append(math.hypot(xf - bend.x0, yf - bend.y0))
-        e_tot += e
-        n += 1
-    print(f"{n} extruding moves checked")
-    print(f"  nozzle vs layer normal: worst {worst_b:.4f} deg")
-    radii.sort()
-    print(f"  distance of the tip from the centerline (flat radius): min {radii[0]:.3f}, "
-          f"1% {radii[len(radii) // 100]:.3f}, 99% {radii[len(radii) * 99 // 100]:.3f}, max {radii[-1]:.3f}")
-    vol = e_tot * g4.FIL_AREA
-    print(f"  extruded {e_tot:.1f} mm = {vol:.0f} mm3 of filament")
-    if tris:
-        mv = mesh_volume(tris)
-        print(f"  model volume {mv:.0f} mm3 -> ratio {vol / mv:.3f} (brim/skirt included in the extruded total)")
+    with open(a.gcode, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    chk = BendChecker(a, lines)
+    chk.run(lines)
+    ok, rep = chk.report()
+    print(("CHECK PASSED" if ok else "CHECK FAILED") + f": {os.path.basename(a.gcode)}")
+    for r in rep:
+        print("  " + r)
+    return 0 if ok else 1
+
+
+def cmd_air(a):
+    import chunk4axis as c4
+    with open(a.gcode, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    if rig_from_lines(lines) is None:
+        raise ValueError("not a bend4axis unflatten file (no '; bend4axis-rig' line)")
+    out = a.output or os.path.splitext(a.gcode)[0] + "_AIR.gcode"
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(c4.air_lines(lines)) + "\n")
+    print(f"wrote {out}: E removed, nozzle never heated, motion and feed rates as in the source")
+    return 0
+
+
+# ------------------------------------------------------------- curved bar
+def bar_spec(a):
+    return {"type": "sweep_xz", "origin": [a.x, a.y],
+            "segments": [{"line": a.base}, {"arc": {"radius": a.bend_radius, "angle": a.angle}},
+                         {"line": a.arm_len}],
+            "note": f"square bar {a.side} mm: {a.base} straight, {a.angle} deg bend r{a.bend_radius}, {a.arm_len} arm"}
+
+
+def flat_box(x0, y0, side, length, dz=0.5):
+    """Square bar along flat Z, centred on (x0, y0), side faces split every dz so the real copy bends smoothly."""
+    h = side / 2.0
+    n = max(1, math.ceil(length / dz))
+    zs = [length * i / n for i in range(n + 1)]
+    corners = [(x0 - h, y0 - h), (x0 + h, y0 - h), (x0 + h, y0 + h), (x0 - h, y0 + h)]
+    tris = []
+    for i in range(n):
+        for c in range(4):
+            (ax, ay), (bx, by) = corners[c], corners[(c + 1) % 4]
+            p0, p1 = (ax, ay, zs[i]), (bx, by, zs[i])
+            q0, q1 = (ax, ay, zs[i + 1]), (bx, by, zs[i + 1])
+            tris += [(p0, p1, q1), (p0, q1, q0)]
+    b = [(x, y, 0.0) for x, y in corners]
+    t = [(x, y, length) for x, y in corners]
+    tris += [(b[0], b[2], b[1]), (b[0], b[3], b[2]), (t[0], t[1], t[2]), (t[0], t[2], t[3])]
+    return tris
+
+
+def cmd_bar(a):
+    if a.side / 2.0 >= a.bend_radius:
+        raise ValueError(f"side {a.side} needs a bend radius over {a.side / 2:g} (the inside would fold)")
+    spec = bar_spec(a)
+    bend = SweepXZ(spec)
+    flat = flat_box(bend.x0, bend.y0, a.side, bend.length)
+    real = [tuple(bend.to_real(*p)[:3] for p in t) for t in flat]
+    base = os.path.join(a.out_dir, a.name)
+    os.makedirs(a.out_dir, exist_ok=True)
+    write_stl(base + ".stl", real, a.name)
+    write_stl(base + ".flat.stl", flat, a.name + "_flat")
+    with open(base + ".bend.json", "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, indent=2)
+    k = a.side / 2.0 / a.bend_radius
+    print(f"wrote {base}.stl (real, {mesh_volume(real):.0f} mm3), {base}.flat.stl (straight bar {bend.length:.2f} tall), "
+          f"{base}.bend.json")
+    print(f"  layer stretch J {1 - k:.2f}..{1 + k:.2f}: a flat layer h prints {1 - k:.2f}h on the inside of the bend, "
+          f"{1 + k:.2f}h on the outside")
+    print(f"  In Forca: put {a.name}.flat.stl centred at X{bend.x0:g} Y{bend.y0:g}, arc fitting off.")
+
+
+# ---------------------------------------------------------------- selftest
+def selftest():
+    """Curved-layer pipeline on a fake Forca file: bar -> unflatten -> check / air, with controls
+    that must fail. ~1 min."""
+    import tempfile
+    import chunk4axis as c4
+    fails = []
+
+    def check(cond, what):
+        print(("  ok   " if cond else "  FAIL ") + what)
+        if not cond:
+            fails.append(what)
+
+    def run_check(path, flat, **kw):
+        ns = argparse.Namespace(gcode=path, flat=flat, bend=None, arm=46.0, head=os.path.join(HERE, "head_model.json"),
+                                margin=kw.get("margin", 1.0), pose_step=kw.get("pose_step", 6.0), grid_step=1.0, tip_tol=0.5,
+                                max_z_speed=None)
+        lines = open(path, encoding="utf-8").read().splitlines()
+        chk = BendChecker(ns, lines)
+        chk.assume_all_printed = kw.get("all_printed", False)
+        chk.run(lines)
+        return chk.report()[0], chk, lines
+
+    def make(tmp, name, side=20.0, base=12.0, angle=45.0, R=25.0, arm_len=10.0, shift=0.0, layer=0.3):
+        ns = argparse.Namespace(name=name, out_dir=tmp, x=150.0, y=150.0, side=side, base=base, angle=angle,
+                                bend_radius=R, arm_len=arm_len)
+        cmd_bar(ns)
+        bend = load_bend(os.path.join(tmp, name + ".bend.json"))
+        fake = os.path.join(tmp, name + "_flat.gcode")
+        with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(c4.fake_forca(side, side, bend.length, layer=layer, plate=(150.0 + shift, 150.0)))
+        out = os.path.join(tmp, name + "_4axis.gcode")
+        main(["unflatten", fake, "--bend", os.path.join(tmp, name + ".bend.json"), "-o", out, "--no-svg",
+              "--max-layer-h", "0.5"] + (["--no-center-check"] if shift else []))
+        return out, os.path.join(tmp, name + ".flat.stl"), bend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        print("1. bar model")
+        out, flat, bend = make(tmp, "el")
+        real = read_stl(os.path.join(tmp, "el.stl"))
+        fl = read_stl(flat)
+        check(abs(mesh_volume(real) - mesh_volume(fl)) / mesh_volume(fl) < 0.01,
+              f"bent volume {mesh_volume(real):.0f} = flat {mesh_volume(fl):.0f} (centroid on the centerline)")
+        print("2. unflatten")
+        lines = open(out, encoding="utf-8").read().splitlines()
+        check(rig_from_lines(lines) is not None, "rig line in the header")
+        hot = [ln for ln in lines if ln.split(";")[0].split()[:1] in (["M140"], ["M190"]) and not
+               re.match(r"M1[49]0 S0\b", ln)]
+        check(not hot, f"no hot bed commands ({hot[:2]})")
+        check(sum(ln.startswith("SET_PRESSURE_ADVANCE ADVANCE=0.04") for ln in lines) == 1,
+              "Forca's pressure advance carried over once")
+        print("2b. shrink compensation")
+        k = 100.0 / 99.725
+        fake = os.path.join(tmp, "shr_flat.gcode")
+        with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(c4.fake_forca(20.0 * k, 20.0 * k, bend.length, layer=0.3, plate=(150.0 * k, 150.0 * k))
+                     + "; filament_shrink = 99.725%\n")
+        out_s = os.path.join(tmp, "shr_4axis.gcode")
+        main(["unflatten", fake, "--bend", os.path.join(tmp, "el.bend.json"), "-o", out_s, "--no-svg",
+              "--max-layer-h", "0.5"])
+        ok, chk, _ = run_check(out_s, flat)
+        hdr = open(out_s, encoding="utf-8").read(3000)
+        check(ok and chk.n_out == 0 and "first layer centred X150.00 Y150.00" in hdr,
+              "Forca's shrink-scaled plate (X150 -> 150.41) re-centred exactly on the bend origin")
+        print("2c. two-layer skirt")
+        txt = c4.fake_forca(20.0, 20.0, bend.length, layer=0.3)
+        loop = [(137.0, 137.0), (163.0, 137.0), (163.0, 163.0), (137.0, 163.0), (137.0, 137.0)]
+        sk = "G1 X137 Y137 F9000\n;TYPE:Skirt\n" + "".join(f"G1 X{x:g} Y{y:g} E1.3 F1800\n" for x, y in loop[1:]) + \
+             "G1 X140 Y140 F9000\n;TYPE:Outer wall"
+        parts = txt.split(";TYPE:Outer wall")
+        skirt_txt = parts[0] + sk + parts[1] + sk + ";TYPE:Outer wall".join(parts[2:])
+        for label, body in (("skirt", skirt_txt), ("unmarked", skirt_txt.replace(";TYPE:Skirt", ";TYPE:Outer wall"))):
+            fake = os.path.join(tmp, f"sk_{label}.gcode")
+            with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(body)
+            out_k = os.path.join(tmp, f"sk_{label}_4axis.gcode")
+            main(["unflatten", fake, "--bend", os.path.join(tmp, "el.bend.json"), "-o", out_k, "--no-svg",
+                  "--max-layer-h", "0.5", "--no-center-check"])
+            ok, chk, _ = run_check(out_k, flat)
+            if label == "skirt":
+                check(ok and chk.n_out == 0, f"2-layer skirt counted as skirt ({chk.n_brim} points)")
+            else:
+                check(not ok and chk.n_out > 0, f"the same loop on layer 2 without the Skirt marker is caught ({chk.n_out})")
+        print("3. check")
+        ok, chk, _ = run_check(out, flat)
+        check(ok and chk.n_out == 0 and not chk.events, f"clean part passes ({chk.n_tip} tips, {chk.n_pose} poses)")
+        check(abs(chk.b_rng[0] + 45.0) < 0.01, f"B reaches -45 ({chk.b_rng[0]:.3f})")
+        check(chk.worst_b < 0.01, f"nozzle square to the layers ({chk.worst_b:.4f} deg)")
+        print("4. controls (must fail)")
+        out2, flat2, _ = make(tmp, "sh", shift=2.0)
+        ok, chk, _ = run_check(out2, flat2)
+        check(not ok and chk.n_out > 0, f"2 mm shifted slice caught ({chk.n_out} tips outside)")
+        ok, chk, _ = run_check(out, flat, all_printed=True)
+        check(not ok and any(w == "the part" for _, w in chk.events), "head vs plastic machinery reports hits "
+              "when every voxel counts as printed")
+        ok, chk, _ = run_check(out, flat, margin=20.0)
+        check(not ok and any(w == "bed" for _, w in chk.events),
+              f"head grown 20 mm hits the bed on the first layer ({sorted(set(p for p, _ in chk.events))[:3]})")
+        try:
+            make(tmp, "low", base=2.0, angle=90.0, R=12.0)
+            check(False, "90 deg bend 14 mm off the bed refused")
+        except ValueError as exc:
+            check("outside the machine limits" in str(exc), f"90 deg bend 14 mm off the bed refused ({exc})")
+        print("5. air")
+        air = os.path.join(tmp, "air.gcode")
+        main(["air", out, "-o", air])
+        al = open(air, encoding="utf-8").read().splitlines()
+        e_words = [ln for ln in al if re.match(r"G[01]\b", ln) and re.search(r"\sE-?\d", ln.split(";")[0])]
+        heat = [ln for ln in al if re.match(r"M10[49] S[1-9]", ln)]
+        check(not e_words and not heat, f"air: no E ({len(e_words)}), no heat ({len(heat)})")
+        mv = lambda ls: [re.sub(r"\sE-?[\d.]+", "", ln.split(";")[0]).strip() for ls_ in [ls] for ln in ls_
+                         if re.match(r"G[01]\b", ln) and re.search(r"[XYZB]-?\d", ln.split(";")[0])]
+        check(mv(lines) == mv(al), "air: every X/Y/Z/B move identical")
+    print("selftest " + ("PASSED" if not fails else f"FAILED ({len(fails)})"))
+    return 1 if fails else 0
 
 
 # --------------------------------------------------------------------- cli
@@ -688,7 +1134,9 @@ def main(argv=None):
     p.add_argument("--arm-z", type=float, default=None)
     p.add_argument("--max-tilt", type=float, default=90.0)
     p.add_argument("--nozzle-temp", type=int, default=None, help="default: from the flat file")
-    p.add_argument("--bed-temp", type=int, default=None, help="default: from the flat file")
+    p.add_argument("--bed-temp", type=int, default=0, help="default 0: the bed heater is retired")
+    p.add_argument("--max-z-speed", type=float, default=15.0,
+                   help="written to the file for check's time estimate (printer.cfg max_z_velocity, Z test 12-12)")
     p.add_argument("--fan", type=float, default=0, help="fan before the body (the body has Forca's own fan commands)")
     p.add_argument("--purge", type=float, default=10.0)
     p.add_argument("--retract", type=float, default=4.0)
@@ -703,18 +1151,44 @@ def main(argv=None):
     p.add_argument("--center-tol", type=float, default=0.5)
     p.add_argument("--no-svg", action="store_true")
 
-    p = sub.add_parser("check", help="replay a 4-axis file against the bend (and the model)")
+    p = sub.add_parser("check", help="replay a 4-axis file: tips vs the model, limits, head collisions")
     p.add_argument("gcode")
-    p.add_argument("--bend", required=True)
-    p.add_argument("--stl")
-    p.add_argument("--arm", type=float, default=46.0)
+    p.add_argument("--flat", help="the flat STL that was sliced (needed for the tip and collision checks)")
+    p.add_argument("--bend", help="default: the bend stored in the file's '; bend4axis-rig' line")
+    p.add_argument("--arm", type=float, default=46.0, help="only for files without the rig line")
+    p.add_argument("--head", default=os.path.join(HERE, "head_model.json"))
+    p.add_argument("--margin", type=float, default=1.0, help="grow the head parts by this, mm")
+    p.add_argument("--pose-step", type=float, default=2.0, help="head pose every this many mm of tip travel")
+    p.add_argument("--grid-step", type=float, default=0.5, help="voxel size of the printed part, mm")
+    p.add_argument("--tip-tol", type=float, default=0.5)
+    p.add_argument("--max-z-speed", type=float, default=None, help="default: from the file")
+
+    p = sub.add_parser("air", help="cold, no-extrusion copy of an unflatten file for an air run")
+    p.add_argument("gcode")
+    p.add_argument("-o", "--output")
+
+    p = sub.add_parser("bar", help="square bar bent along a centerline (curved-layer elbow test part)")
+    p.add_argument("--name", default="elbow_curved")
+    p.add_argument("--out-dir", default=os.path.join(HERE, "models"))
+    p.add_argument("--x", type=float, default=150.0)
+    p.add_argument("--y", type=float, default=150.0)
+    p.add_argument("--side", type=float, default=20.0)
+    p.add_argument("--base", type=float, default=30.0, help="straight part on the bed, mm")
+    p.add_argument("--angle", type=float, default=45.0, help="bend, degrees (+ toward +X)")
+    p.add_argument("--bend-radius", type=float, default=25.0, help="centerline radius of the bend, mm")
+    p.add_argument("--arm-len", type=float, default=25.0, help="straight part after the bend, mm")
+
+    sub.add_parser("selftest", help="run the built-in tests")
 
     a = ap.parse_args(argv)
-    {"pipe-stl": cmd_pipe_stl, "flatten": cmd_flatten, "unflatten": cmd_unflatten, "check": cmd_check}[a.cmd](a)
+    if a.cmd == "selftest":
+        return selftest()
+    return {"pipe-stl": cmd_pipe_stl, "flatten": cmd_flatten, "unflatten": cmd_unflatten, "check": cmd_check,
+            "air": cmd_air, "bar": cmd_bar}[a.cmd](a)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main() or 0)
     except ValueError as exc:
         sys.exit(f"error: {exc}")

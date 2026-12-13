@@ -1,0 +1,22 @@
+{
+  "type": "sweep_xz",
+  "origin": [
+    150.0,
+    150.0
+  ],
+  "segments": [
+    {
+      "line": 30.0
+    },
+    {
+      "arc": {
+        "radius": 25.0,
+        "angle": 45.0
+      }
+    },
+    {
+      "line": 25.0
+    }
+  ],
+  "note": "square bar 20.0 mm: 30.0 straight, 45.0 deg bend r25.0, 25.0 arm"
+}
