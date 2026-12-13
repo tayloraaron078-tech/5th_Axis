@@ -17,8 +17,8 @@ the outer walls must run unbroken through a bend. Here every layer is a full cro
 laid on the layer printed seconds before.
 
 unflatten writes a '; bend4axis-rig' line (arm, tilt limit, Z speed, the bend itself) that check
-and air read. The bed heater is retired: bed temperature is --bed-temp (0), Forca's M140/M190 are
-forced to it. Forca's SET_PRESSURE_ADVANCE is carried over. check replays the file: extruded tips
+and air read. Bed temperatures are Forca's (first layer from START_PRINT, later layers its M140)
+unless --bed-temp forces them all (0 once the bed heater is retired). Forca's SET_PRESSURE_ADVANCE is carried over. check replays the file: extruded tips
 against the flat model, machine limits, Z speed / time, and head poses (head_model.json, as in
 chunk4axis check) against the bed and the plastic already printed (the model as real-space
 voxels, each tagged with the layer that prints it).
@@ -172,12 +172,88 @@ class SweepXZ:
         return min(rs) if rs else math.inf
 
 
+class RoofX:
+    """Roof layers (2026-12-13): every layer is a roof whose ridge runs along Y at x = x0. Flat
+    point (x, y, h) -> real (x, y, z) with
+        z = h - g(h) * rho(u),   u = x - x0,   rho(u) = sqrt(u^2 + r^2) - r   (|u| rounded at the ridge)
+    g = tan(roof angle) ramps linearly from 0 at h <= h0 (flat layers on the bed) to `slope` at h >= h1.
+    The nozzle is held square to the roof: alpha = atan(g * rho'(u)) (B = -alpha: left half B+, right
+    half B-). Extrusion is scaled by the map's volume factor J = 1 - g'(h) * rho(u), so a model's volume
+    is printed exactly; within one layer g is constant, so every layer is an exact (convex) roof and
+    everything printed earlier lies below it. X and Y are unchanged."""
+
+    curved_layers = True
+
+    def __init__(self, spec):
+        self.spec = spec
+        self.x0, self.y0 = spec["origin"]
+        self.r = float(spec.get("ridge_radius", 4.0))
+        self.G = float(spec["slope"])
+        self.h0, self.h1 = (float(v) for v in spec["ramp"])
+        if not self.h1 > self.h0 >= 0:
+            raise ValueError("roof ramp must be [h0, h1] with 0 <= h0 < h1")
+        self.length = 0.0
+
+    def g(self, h):
+        if h <= self.h0:
+            return 0.0
+        if h >= self.h1:
+            return self.G
+        return self.G * (h - self.h0) / (self.h1 - self.h0)
+
+    def dg(self, h):
+        return self.G / (self.h1 - self.h0) if self.h0 < h < self.h1 else 0.0
+
+    def rho(self, u):
+        return math.sqrt(u * u + self.r * self.r) - self.r
+
+    def drho(self, u):
+        return u / math.sqrt(u * u + self.r * self.r)
+
+    def to_real(self, xf, yf, zf):
+        u = xf - self.x0
+        g = self.g(zf)
+        return (xf, yf, zf - g * self.rho(u), math.atan(g * self.drho(u)), 1.0 - self.dg(zf) * self.rho(u))
+
+    def thick(self, xf, yf, zf):
+        """Real layer thickness (square to the layer) per mm of flat layer height."""
+        _, _, _, al, J = self.to_real(xf, yf, zf)
+        return J * math.cos(al)
+
+    def to_flat(self, px, py, pz):
+        rho = self.rho(px - self.x0)
+        cands = []
+        if pz <= self.h0:
+            cands.append(pz)
+        h = pz + self.G * rho
+        if h >= self.h1:
+            cands.append(h)
+        k = self.G * rho / (self.h1 - self.h0)
+        if abs(1.0 - k) > 1e-12:            # k > 1: this column folds inside the ramp (caught as 2+ heights)
+            h = (pz - k * self.h0) / (1.0 - k)
+            if self.h0 < h < self.h1:
+                cands.append(h)
+        if len(cands) != 1:
+            raise ValueError(f"point ({px:.2f}, {py:.2f}, {pz:.2f}) is {'folded' if cands else 'not reached'} "
+                             f"by the roof map ({len(cands)} flat heights): lengthen the ramp")
+        return px, py, cands[0]
+
+    def min_bend_radius(self):
+        return math.inf
+
+
+def make_bend(spec):
+    t = spec.get("type")
+    if t == "sweep_xz":
+        return SweepXZ(spec)
+    if t == "roof_x":
+        return RoofX(spec)
+    raise ValueError(f"unknown bend type {t!r} (sweep_xz or roof_x)")
+
+
 def load_bend(path):
     with open(path, encoding="utf-8") as fh:
-        spec = json.load(fh)
-    if spec.get("type") != "sweep_xz":
-        raise ValueError(f"{path}: only type 'sweep_xz' is supported")
-    return SweepXZ(spec)
+        return make_bend(json.load(fh))
 
 
 # ------------------------------------------------------------------- STL i/o
@@ -406,7 +482,9 @@ def make_g4_args(a, temps):
         arm=a.arm, arm_z=a.arm if a.arm_z is None else a.arm_z, max_tilt=a.max_tilt,
         nozzle_temp=int(a.nozzle_temp or temps.get("M109") or temps.get("M104") or
                         temps.get("EXTRUDER_TEMP") or 220),
-        bed_temp=int(a.bed_temp or temps.get("M190") or temps.get("M140") or temps.get("BED_TEMP") or 60),
+        # Forca's START_PRINT BED_TEMP is the first-layer bed temperature; a later M140 is the other layers'
+        bed_temp=int(a.bed_temp if a.bed_temp is not None else
+                     (temps.get("BED_TEMP") or temps.get("M190") or temps.get("M140") or 60)),
         fan=a.fan, b_trim=0.0, purge=a.purge, flow=1.0, retract=a.retract,
         retract_speed=a.retract_speed, hop=a.hop, travel_speed=a.travel_speed, max_db=a.max_db)
     return ns
@@ -495,11 +573,38 @@ def parse_flat(fg):
     return moves, fx
 
 
+def split_params(bend, p_from, p_to, max_db, max_dz):
+    """Fractions t (0 < t <= 1, last = 1) at which to cut a flat move so that B changes at most
+    max_db per piece and flat Z at most max_dz.
+    Sweep: in-layer moves stay whole (the map is affine at fixed s); layer changes are cut evenly,
+    as before 2026-12-13. Roof: the layer itself curves at the ridge, so cut adaptively along the move."""
+    dz = abs(p_to[2] - p_from[2])
+    if not getattr(bend, "curved_layers", False):
+        if dz <= 1e-9:
+            return [1.0]
+        a0 = bend.to_real(*p_from)[3]
+        a1 = bend.to_real(*p_to)[3]
+        n = max(1, math.ceil(math.degrees(abs(a1 - a0)) / max_db - 1e-9), math.ceil(dz / max_dz - 1e-9))
+        return [i / n for i in range(1, n + 1)]
+    L = math.dist(p_from, p_to)
+    m = max(1, math.ceil(L / 0.1))
+    al = [math.degrees(bend.to_real(*(p_from[j] + (p_to[j] - p_from[j]) * (i / m) for j in range(3)))[3])
+          for i in range(m + 1)]
+    cuts, a_cut, z_cut = [], al[0], 0.0
+    for i in range(1, m + 1):
+        t = i / m
+        if i == m:
+            cuts.append(1.0)
+        elif abs(al[i + 1] - a_cut) > max_db or (t + 1.0 / m - z_cut) * dz > max_dz:
+            cuts.append(t)
+            a_cut, z_cut = al[i], t
+    return cuts
+
+
 def cmd_unflatten(a):
     bend = load_bend(a.bend)
     fg = FlatGcode(a.gcode)
     ga = make_g4_args(a, fg.temps)
-    ga.bed_temp = int(a.bed_temp)       # the bed heater is retired: Forca's bed temperatures are not used
     m = g4.Machine(ga.arm, ga.max_tilt, arm_z=ga.arm_z)
     w = g4.Writer(m, ga)
     # Forca sends the filament's pressure advance in its start block, which unflatten replaces
@@ -514,8 +619,15 @@ def cmd_unflatten(a):
     shrink = next((float(m_.group(1)) for ln in fg.lines
                    for m_ in [re.match(r";\s*filament_shrink\s*=\s*([\d.]+)%", ln)] if m_), 100.0)
     k_xy = 100.0 / shrink
+    # 12-13: that shift only happens when the part was placed before the scaling (the 12-12 elbow);
+    # placed through Forca's AI transform the scaled part already sits on X150 Y150. Use the case
+    # the first layer shows: no shift, or (k - 1) * origin, whichever lands nearer the bend origin.
     if abs(k_xy - 1.0) > 1e-9:
         ox, oy = (k_xy - 1.0) * bend.x0, (k_xy - 1.0) * bend.y0
+        rcx = (min(p[0] for p in fx) + max(p[0] for p in fx)) / 2
+        rcy = (min(p[1] for p in fx) + max(p[1] for p in fx)) / 2
+        if math.hypot(rcx - bend.x0, rcy - bend.y0) <= math.hypot(rcx - ox - bend.x0, rcy - oy - bend.y0):
+            ox = oy = 0.0
 
         def unshift(p):
             return (None if p[0] is None else p[0] - ox, None if p[1] is None else p[1] - oy, p[2])
@@ -560,8 +672,8 @@ def cmd_unflatten(a):
             w.comment(d)
             continue
         if kind == "raw":
-            if d.split()[0] in ("M140", "M190"):
-                d = f"{d.split()[0]} S{ga.bed_temp}"     # Forca's later-layer bed temp: the bed is --bed-temp
+            if a.bed_temp is not None and d.split()[0] in ("M140", "M190"):
+                d = f"{d.split()[0]} S{ga.bed_temp}"     # --bed-temp given: it overrides Forca's later-layer temp
             w.emit(d)
             continue
         p_from, p_to, e, f = d
@@ -581,14 +693,12 @@ def cmd_unflatten(a):
                 layer_h = p_to[2]
             prev_layer_z = p_to[2]
         dz = abs(p_to[2] - p_from[2])
-        n = 1
-        if dz > 1e-9:
-            a0 = bend.station(p_from[2])[2]
-            a1 = bend.station(p_to[2])[2]
-            n = max(1, math.ceil(math.degrees(abs(a1 - a0)) / ga.max_db - 1e-9), math.ceil(dz / a.max_dz - 1e-9))
+        ts = split_params(bend, p_from, p_to, ga.max_db, a.max_dz)
+        n = len(ts)
         last = p_from
-        for i in range(1, n + 1):
-            t = i / n
+        prev_t = 0.0
+        last_f = None
+        for i, t in enumerate(ts, 1):
             q = tuple(p_from[j] + (p_to[j] - p_from[j]) * t for j in range(3))
             mid = tuple((last[j] + q[j]) / 2 for j in range(3))
             rx, ry, rz, al, _ = bend.to_real(*q)
@@ -596,16 +706,34 @@ def cmd_unflatten(a):
             ee = None
             if e is not None:
                 J = bend.to_real(*mid)[4]
-                ee = e / n * J
+                ee = e * (t - prev_t) * J
                 if e > 0:
+                    th = bend.thick(*mid) if hasattr(bend, "thick") else J
                     stats["j_min"] = min(stats["j_min"], J)
                     stats["j_max"] = max(stats["j_max"], J)
                     if layer_h:
-                        stats["h_min"] = min(stats["h_min"], layer_h * J)
-                        stats["h_max"] = max(stats["h_max"], layer_h * J)
+                        stats["h_min"] = min(stats["h_min"], layer_h * th)
+                        stats["h_max"] = max(stats["h_max"], layer_h * th)
                     stats["n"] += 1
                     w.e_total += ee
-            w._g1((rx, ry, rz, b), e=ee, f=cur_f if i == 1 else None)
+            # 2026-12-13: cap the tilt rate (roof layers swing B at every ridge crossing). Slow the
+            # feed for this piece if B would turn faster than --max-b-speed deg/s.
+            f_piece = cur_f
+            if cur_f and a.max_b_speed > 0:
+                lx, ly, lz, lal, _ = bend.to_real(*last)
+                cx_ = m.carriage(lx, ly, lz, -math.degrees(lal))
+                cy_ = m.carriage(rx, ry, rz, b)
+                L = math.dist(cx_, cy_)
+                db = abs(b + math.degrees(lal))
+                if db > 1e-9:
+                    f_cap = 60.0 * a.max_b_speed * L / db if L > 1e-9 else None
+                    if f_cap is not None and f_cap < cur_f:
+                        f_piece = max(f_cap, 30.0)
+                        stats["b_slowed"] = stats.get("b_slowed", 0) + 1
+            emit_f = f_piece if (i == 1 or f_piece != last_f) else None
+            w._g1((rx, ry, rz, b), e=ee, f=emit_f)
+            last_f = f_piece
+            prev_t = t
             if e is not None and e > 0:
                 if not trace:
                     lx, ly, lz, lal, _ = bend.to_real(*last)
@@ -620,6 +748,8 @@ def cmd_unflatten(a):
     if trace:
         w.paths.append(("np_top", trace))
     w.retracted = False
+    if a.max_b_speed > 0:   # the end move swings B back to 0: ~0.8 mm of carriage travel per degree
+        w.travel_f = min(w.travel_f, 60.0 * a.max_b_speed * ga.arm * math.radians(1.0) * 0.98)
     g4.write_end(w, ga)
 
     if stats["h_min"] < a.min_layer_h or stats["h_max"] > a.max_layer_h:
@@ -627,7 +757,7 @@ def cmd_unflatten(a):
                          f"{a.min_layer_h}..{a.max_layer_h}: change the flat layer height in Forca")
     out = a.out or os.path.splitext(a.gcode)[0] + "_4axis.gcode"
     rig = {"arm": ga.arm, "arm_z": ga.arm_z, "max_tilt": ga.max_tilt, "max_z_speed": a.max_z_speed,
-           "bend": bend.spec}
+           "max_b_speed": a.max_b_speed, "bend": bend.spec}
     header = [
         f"; bend4axis unflatten: {os.path.basename(a.gcode)} through {os.path.basename(a.bend)}",
         RIG_TAG + json.dumps(rig, separators=(",", ":")),
@@ -637,6 +767,7 @@ def cmd_unflatten(a):
         f"max |B| {w.max_b:.2f} deg, {len(w.out)} lines",
         f"; arm {ga.arm} mm, nozzle {ga.nozzle_temp} C, bed {ga.bed_temp} C; extrusion = Forca's E x J (no extra flow factor)",
         f"; filament shrink {shrink:g}%: Forca's X/Y scale {k_xy:.6f} kept, re-centred on the bend origin",
+        f"; tilt rate capped at {a.max_b_speed:g} deg/s: {stats.get('b_slowed', 0)} pieces slowed",
     ]
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(header + w.out) + "\n")
@@ -669,7 +800,7 @@ class RealGrid:
         zs = [fb[4] + (fb[5] - fb[4]) * i / max(1, math.ceil((fb[5] - fb[4]) / 0.5))
               for i in range(max(1, math.ceil((fb[5] - fb[4]) / 0.5)) + 1)]
         for z in zs:
-            for x in (fb[0], fb[1]):
+            for x in (fb[0], fb[1]) + ((bend.x0,) if fb[0] < bend.x0 < fb[1] else ()):
                 for y in (fb[2], fb[3]):
                     pts.append(bend.to_real(x, y, z)[:3])
         self.lo = [min(p[i] for p in pts) - step for i in range(3)]
@@ -720,7 +851,8 @@ class BendChecker:
         if rig is None and not a.bend:
             raise ValueError("no '; bend4axis-rig' line in the file: pass --bend (and --arm) for an older file")
         self.rig = rig or {"arm": a.arm, "arm_z": a.arm, "max_tilt": 90.0, "max_z_speed": 15.0}
-        self.bend = load_bend(a.bend) if a.bend else SweepXZ(rig["bend"])
+        self.bend = load_bend(a.bend) if a.bend else make_bend(rig["bend"])
+        self.max_b_speed = self.rig.get("max_b_speed", 0.0)
         if a.max_z_speed is None:
             a.max_z_speed = self.rig["max_z_speed"]
         self.m = g4.Machine(self.rig["arm"], self.rig["max_tilt"], arm_z=self.rig["arm_z"])
@@ -827,7 +959,8 @@ class BendChecker:
             if f:
                 if d > 1e-9:
                     max_vz = max(max_vz, f / 60.0 * dz / d)
-                    seconds += max(d / (f / 60.0), dz / a.max_z_speed if a.max_z_speed > 0 else 0.0)
+                    seconds += max(d / (f / 60.0), dz / a.max_z_speed if a.max_z_speed > 0 else 0.0,
+                                   abs(nb - b) / self.max_b_speed if self.max_b_speed > 0 else 0.0)
                 elif abs(nb - b) > 1e-9:
                     seconds += abs(nb - b) / (f / 60.0)
             for i, ax in enumerate("XYZ"):
@@ -848,7 +981,7 @@ class BendChecker:
                         first_z = fl[2]
                     if dist == 0.0:
                         printed_z = fl[2] if printed_z is None else max(printed_z, fl[2])
-                        al = bend.station(fl[2])[2]
+                        al = bend.to_real(*fl)[3]
                         self.worst_b = max(self.worst_b, abs(nb + math.degrees(al)))
                     elif kind in ("Skirt", "Brim") or (fl is not None and first_z is not None and fl[2] <= first_z + 0.05):
                         self.n_brim += 1            # prime line, Forca's skirt (can be 2+ layers tall), brim
@@ -980,6 +1113,90 @@ def cmd_bar(a):
     print(f"  In Forca: put {a.name}.flat.stl centred at X{bend.x0:g} Y{bend.y0:g}, arc fitting off.")
 
 
+# ------------------------------------------------------------- roof tee
+def ear_clip(poly):
+    """Triangles (index triples) of a simple CCW polygon."""
+    idx = list(range(len(poly)))
+    tris = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = poly[i0], poly[i1], poly[i2]
+            if cross(a, b, c) <= 1e-12:
+                continue
+            if any(cross(a, b, poly[j]) >= 0 and cross(b, c, poly[j]) >= 0 and cross(c, a, poly[j]) >= 0
+                   for j in idx if j not in (i0, i1, i2)):
+                continue
+            tris.append((i0, i1, i2))
+            idx.pop(k)
+            break
+        else:
+            raise ValueError("ear clipping failed (polygon not simple / not CCW)")
+    tris.append(tuple(idx))
+    return tris
+
+
+def prism_y(poly, y0, depth):
+    """Closed mesh: CCW polygon in (x, z) extruded along Y, centred on y0."""
+    ya, yb = y0 - depth / 2.0, y0 + depth / 2.0
+    tris = []
+    for i0, i1, i2 in ear_clip(poly):
+        a, b, c = poly[i0], poly[i1], poly[i2]
+        # (x, z) CCW seen from -Y: the -Y cap faces -Y with this order, the +Y cap reversed
+        tris.append(((a[0], ya, a[1]), (b[0], ya, b[1]), (c[0], ya, c[1])))
+        tris.append(((a[0], yb, a[1]), (c[0], yb, c[1]), (b[0], yb, b[1])))
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        tris += [((p[0], ya, p[1]), (q[0], yb, q[1]), (q[0], ya, q[1])),
+                 ((p[0], ya, p[1]), (p[0], yb, p[1]), (q[0], yb, q[1]))]
+    if mesh_volume(tris) < 0:
+        tris = [(a_, c_, b_) for a_, b_, c_ in tris]
+    return tris
+
+
+def tee_profile(a):
+    """(x, z) outline of the roof test tee, CCW: foot, post, two arms leaving the post faces at
+    +rise deg, post top above the arms."""
+    x0, hw = a.x, a.post / 2.0
+    tr = math.tan(math.radians(a.rise))
+    z1 = a.arm_z                       # arm underside at the post face
+    z2 = z1 + a.arm_t / math.cos(math.radians(a.rise))
+    L = a.arm_len
+    right = [(x0 + hw, a.foot_h), (x0 + hw, z1), (x0 + hw + L, z1 + L * tr), (x0 + hw + L, z2 + L * tr),
+             (x0 + hw, z2), (x0 + hw, a.top)]
+    left = [(2 * x0 - x, z) for x, z in reversed(right)]
+    return [(x0 - a.foot / 2, 0.0), (x0 + a.foot / 2, 0.0), (x0 + a.foot / 2, a.foot_h)] + right + left + \
+        [(x0 - a.foot / 2, a.foot_h)]
+
+
+def cmd_roof_tee(a):
+    spec = {"type": "roof_x", "origin": [a.x, a.y], "ridge_radius": a.ridge_radius, "slope": math.tan(math.radians(a.roof)),
+            "ramp": [a.ramp[0], a.ramp[1]],
+            "note": f"roof layers {a.roof} deg, ramp {a.ramp[0]}..{a.ramp[1]} (flat h), ridge r{a.ridge_radius} at X{a.x}"}
+    roof = RoofX(spec)
+    real = prism_y(tee_profile(a), a.y, a.depth)
+    base = os.path.join(a.out_dir, a.name)
+    os.makedirs(a.out_dir, exist_ok=True)
+    write_stl(base + ".stl", real, a.name)
+    with open(base + ".roof.json", "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, indent=2)
+    main(["flatten", base + ".stl", "--bend", base + ".roof.json", "-o", base + ".flat.stl"])
+    print(f"wrote {base}.stl (real tee, {mesh_volume(real):.0f} mm3), {base}.roof.json, {base}.flat.stl")
+    # roof-frame overhang of the arm underside right at the post face (the steepest spot)
+    u = a.post / 2.0
+    up = math.tan(math.radians(a.rise)) + roof.G * roof.drho(u)
+    print(f"  arm underside at the post face: {math.degrees(math.atan(up)):.1f} deg above flat horizontal "
+          f"(overhang {90 - math.degrees(math.atan(up)):.1f} deg in the flat slice)")
+    print(f"  In Forca: put {a.name}.flat.stl centred at X{a.x:g} Y{a.y:g} (it is symmetric), arc fitting off.")
+
+
 # ---------------------------------------------------------------- selftest
 def selftest():
     """Curved-layer pipeline on a fake Forca file: bar -> unflatten -> check / air, with controls
@@ -1026,9 +1243,14 @@ def selftest():
         print("2. unflatten")
         lines = open(out, encoding="utf-8").read().splitlines()
         check(rig_from_lines(lines) is not None, "rig line in the header")
-        hot = [ln for ln in lines if ln.split(";")[0].split()[:1] in (["M140"], ["M190"]) and not
-               re.match(r"M1[49]0 S0\b", ln)]
-        check(not hot, f"no hot bed commands ({hot[:2]})")
+        beds = [ln.split(";")[0].strip() for ln in lines if ln.split(";")[0].split()[:1] in (["M140"], ["M190"])]
+        check("M190 S60" in beds and "M140 S55" in beds,
+              f"Forca's bed temps kept: first layer 60 (START_PRINT), later layers 55 ({beds[:4]})")
+        cold = os.path.join(tmp, "el_cold.gcode")
+        main(["unflatten", os.path.join(tmp, "el_flat.gcode"), "--bend", os.path.join(tmp, "el.bend.json"), "-o", cold,
+              "--no-svg", "--max-layer-h", "0.5", "--bed-temp", "0"])
+        hot = [ln for ln in open(cold, encoding="utf-8") if re.match(r"M1[49]0 S[1-9]", ln)]
+        check(not hot, f"--bed-temp 0 forces every bed command cold ({hot[:2]})")
         check(sum(ln.startswith("SET_PRESSURE_ADVANCE ADVANCE=0.04") for ln in lines) == 1,
               "Forca's pressure advance carried over once")
         print("2b. shrink compensation")
@@ -1044,6 +1266,15 @@ def selftest():
         hdr = open(out_s, encoding="utf-8").read(3000)
         check(ok and chk.n_out == 0 and "first layer centred X150.00 Y150.00" in hdr,
               "Forca's shrink-scaled plate (X150 -> 150.41) re-centred exactly on the bend origin")
+        with open(fake, "w", encoding="utf-8", newline="\n") as fh:   # 12-13: placed after the scaling
+            fh.write(c4.fake_forca(20.0 * k, 20.0 * k, bend.length, layer=0.3, plate=(150.0, 150.0))
+                     + "; filament_shrink = 99.725%\n")
+        main(["unflatten", fake, "--bend", os.path.join(tmp, "el.bend.json"), "-o", out_s, "--no-svg",
+              "--max-layer-h", "0.5"])
+        ok, chk, _ = run_check(out_s, flat)
+        hdr = open(out_s, encoding="utf-8").read(3000)
+        check(ok and chk.n_out == 0 and "first layer centred X150.00 Y150.00" in hdr,
+              "a shrink-scaled part already on X150 Y150 is left there")
         print("2c. two-layer skirt")
         txt = c4.fake_forca(20.0, 20.0, bend.length, layer=0.3)
         loop = [(137.0, 137.0), (163.0, 137.0), (163.0, 163.0), (137.0, 163.0), (137.0, 137.0)]
@@ -1093,6 +1324,53 @@ def selftest():
         mv = lambda ls: [re.sub(r"\sE-?[\d.]+", "", ln.split(";")[0]).strip() for ls_ in [ls] for ln in ls_
                          if re.match(r"G[01]\b", ln) and re.search(r"[XYZB]-?\d", ln.split(";")[0])]
         check(mv(lines) == mv(al), "air: every X/Y/Z/B move identical")
+
+        print("6. roof layers (2026-12-13)")
+        spec = {"type": "roof_x", "origin": [150.0, 150.0], "ridge_radius": 4.0, "slope": 1.0, "ramp": [3.0, 30.0]}
+        with open(os.path.join(tmp, "rf.roof.json"), "w", encoding="utf-8") as fh:
+            json.dump(spec, fh)
+        roof = make_bend(spec)
+        rt = max(abs(roof.to_real(*roof.to_flat(150 + du, 150.0, z))[2] - z)
+                 for du in (-20, -3, 0, 2, 17) for z in (0.5, 3.0, 10.0, 29.9, 30.0, 45.0))
+        check(rt < 1e-9, f"roof map round trip ({rt:.1e} mm)")
+        try:
+            make_bend(dict(spec, ramp=[3.0, 8.0])).to_flat(190.0, 150.0, 0.0)
+            check(False, "a folding ramp is refused")
+        except ValueError as exc:
+            check("folded" in str(exc) or "not reached" in str(exc), "a folding ramp is refused")
+        side, length = 30.0, 40.0
+        write_stl(os.path.join(tmp, "rf.flat.stl"), flat_box(150.0, 150.0, side, length), "rf")
+        for name, shift in (("rf", 0.0), ("rfs", 2.0)):
+            fake = os.path.join(tmp, name + "_flat.gcode")
+            with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(c4.fake_forca(side, side, length, layer=0.3, plate=(150.0 + shift, 150.0)))
+            out_r = os.path.join(tmp, name + "_4axis.gcode")
+            main(["unflatten", fake, "--bend", os.path.join(tmp, "rf.roof.json"), "-o", out_r, "--no-svg",
+                  "--max-layer-h", "0.5", "--min-layer-h", "0.05"] + (["--no-center-check"] if shift else []))
+            ok, chk, rl = run_check(out_r, os.path.join(tmp, "rf.flat.stl"))
+            if not shift:
+                bmax = math.degrees(math.atan(roof.drho(15.0)))
+                check(ok and chk.n_out == 0 and not chk.events, f"roof box passes ({chk.n_tip} tips, {chk.n_pose} poses)")
+                check(abs(chk.b_rng[0] + bmax) < 0.05 and abs(chk.b_rng[1] - bmax) < 0.05,
+                      f"B spans -/+{bmax:.2f} across the box ({chk.b_rng[0]:.2f}..{chk.b_rng[1]:.2f})")
+                check(chk.worst_b < 0.05, f"nozzle square to the roof ({chk.worst_b:.4f} deg)")
+                # tilt rate in the file never above the cap (40 deg/s)
+                pos, b, f, worst_rate = None, 0.0, None, 0.0
+                for ln in rl:
+                    if not ln.startswith("G1"):
+                        continue
+                    v = {k: float(x) for k, x in NUM.findall(ln.split(";")[0])}
+                    f = v.get("F", f)
+                    new = [v.get(k, (pos or [None] * 3)[i]) for i, k in enumerate("XYZ")]
+                    nb = v.get("B", b)
+                    if pos and None not in pos and None not in new and f and abs(nb - b) > 1e-9:
+                        d = math.dist(pos, new)
+                        if d > 1e-9:
+                            worst_rate = max(worst_rate, abs(nb - b) / (d / (f / 60.0)))
+                    pos, b = new, nb
+                check(worst_rate <= 40.0 + 0.5, f"tilt rate never above 40 deg/s ({worst_rate:.1f})")
+            else:
+                check(not ok and chk.n_out > 0, f"2 mm shifted roof slice caught ({chk.n_out} tips outside)")
     print("selftest " + ("PASSED" if not fails else f"FAILED ({len(fails)})"))
     return 1 if fails else 0
 
@@ -1134,7 +1412,9 @@ def main(argv=None):
     p.add_argument("--arm-z", type=float, default=None)
     p.add_argument("--max-tilt", type=float, default=90.0)
     p.add_argument("--nozzle-temp", type=int, default=None, help="default: from the flat file")
-    p.add_argument("--bed-temp", type=int, default=0, help="default 0: the bed heater is retired")
+    p.add_argument("--bed-temp", type=int, default=None,
+                   help="default: Forca's bed temperatures. Give one (0 once the turntable is bolted on and the "
+                        "bed heater retired) to force every M140/M190 to it")
     p.add_argument("--max-z-speed", type=float, default=15.0,
                    help="written to the file for check's time estimate (printer.cfg max_z_velocity, Z test 12-12)")
     p.add_argument("--fan", type=float, default=0, help="fan before the body (the body has Forca's own fan commands)")
@@ -1144,6 +1424,8 @@ def main(argv=None):
     p.add_argument("--hop", type=float, default=2.0)
     p.add_argument("--travel-speed", type=float, default=80.0)
     p.add_argument("--max-db", type=float, default=1.0)
+    p.add_argument("--max-b-speed", type=float, default=40.0,
+                   help="tilt rate cap, deg/s: slower feed where B would turn faster (host tilt velocity 60)")
     p.add_argument("--max-dz", type=float, default=0.5, help="split flat-Z moves into pieces this long")
     p.add_argument("--min-layer-h", type=float, default=0.08)
     p.add_argument("--max-layer-h", type=float, default=0.32)
@@ -1178,13 +1460,31 @@ def main(argv=None):
     p.add_argument("--bend-radius", type=float, default=25.0, help="centerline radius of the bend, mm")
     p.add_argument("--arm-len", type=float, default=25.0, help="straight part after the bend, mm")
 
+    p = sub.add_parser("roof-tee", help="roof-layer test part: post with two arms leaving level-ish both sides")
+    p.add_argument("--name", default="roof_tee")
+    p.add_argument("--out-dir", default=os.path.join(HERE, "models"))
+    p.add_argument("--x", type=float, default=150.0)
+    p.add_argument("--y", type=float, default=150.0)
+    p.add_argument("--depth", type=float, default=16.0, help="Y thickness of the whole tee, mm")
+    p.add_argument("--foot", type=float, default=60.0, help="foot length along X")
+    p.add_argument("--foot-h", type=float, default=4.0)
+    p.add_argument("--post", type=float, default=14.0, help="post width along X")
+    p.add_argument("--top", type=float, default=100.0, help="post top height")
+    p.add_argument("--arm-z", type=float, default=75.0, help="arm underside height at the post face")
+    p.add_argument("--arm-t", type=float, default=10.0, help="arm thickness")
+    p.add_argument("--arm-len", type=float, default=45.0)
+    p.add_argument("--rise", type=float, default=10.0, help="arm angle above horizontal, deg")
+    p.add_argument("--roof", type=float, default=45.0, help="roof angle once the ramp is done, deg")
+    p.add_argument("--ramp", type=float, nargs=2, default=[6.0, 70.0], help="flat heights where the roof starts / is full")
+    p.add_argument("--ridge-radius", type=float, default=4.0)
+
     sub.add_parser("selftest", help="run the built-in tests")
 
     a = ap.parse_args(argv)
     if a.cmd == "selftest":
         return selftest()
     return {"pipe-stl": cmd_pipe_stl, "flatten": cmd_flatten, "unflatten": cmd_unflatten, "check": cmd_check,
-            "air": cmd_air, "bar": cmd_bar}[a.cmd](a)
+            "air": cmd_air, "bar": cmd_bar, "roof-tee": cmd_roof_tee}[a.cmd](a)
 
 
 if __name__ == "__main__":

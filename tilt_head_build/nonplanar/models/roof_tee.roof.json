@@ -1,0 +1,14 @@
+{
+  "type": "roof_x",
+  "origin": [
+    150.0,
+    150.0
+  ],
+  "ridge_radius": 4.0,
+  "slope": 0.9999999999999999,
+  "ramp": [
+    6.0,
+    70.0
+  ],
+  "note": "roof layers 45.0 deg, ramp 6.0..70.0 (flat h), ridge r4.0 at X150.0"
+}

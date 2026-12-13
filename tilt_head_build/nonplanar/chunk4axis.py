@@ -45,8 +45,8 @@ Using `map`
   off along the nozzle, lift the carriage to --safe-clearance above the highest printed tip, turn
   B / C up there, travel over, come down, approach along the new nozzle axis, unretract.
   Start = gen4axis's self-homing start and prime line, on the bed --table-radius + 60 mm in front of
-  the table centre (the parts behind the nozzle reach ~53 mm back: check caught Y = edge - 15). Bed temp 0 (heater
-  retired). C words are written only when a chunk needs the table turned; --bed refuses that.
+  the table centre (the parts behind the nozzle reach ~53 mm back: check caught Y = edge - 15). Bed temperatures are
+  Forca's unless --bed-temp forces them (0 once the bed heater is retired). C words are written only when a chunk needs the table turned; --bed refuses that.
 
 Using `cut`
   The STL must be closed (watertight) and in the TABLE frame: origin on the C axis at the table
@@ -514,8 +514,8 @@ def emit_chunk(mw, k, ch, moves, path):
             mw.tip_view.append(("comment", d))
             continue
         if kind == "raw":
-            if re.match(r"M1(40|90)\b", d):
-                d = f"{d.split()[0]} S{int(a.bed_temp)}"    # Forca's later-layer bed temp: the bed is --bed-temp
+            if a.bed_temp is not None and re.match(r"M1(40|90)\b", d):
+                d = f"{d.split()[0]} S{int(a.bed_temp)}"    # --bed-temp given: it overrides Forca's later-layer temp
             w.emit(d)
             continue
         p_from, p_to, e, f = d
@@ -599,7 +599,6 @@ def map_chunks(a, rig, cut, gcode_paths):
             raise ValueError(f"chunk {ch.name} was sliced with another nozzle temperature than chunk 0")
 
     ga = make_g4_args(a, temps or {})
-    ga.bed_temp = int(a.bed_temp)
     w = g4.Writer(rig.m, ga)
     xc, yc = rig.t.xc, rig.t.yc
     # The prime line is on the bed in front of the table (-Y). The cradle, rotor and pivot bracket sit up to
@@ -1342,8 +1341,8 @@ def selftest():
         check(not any(re.search(r"\bC-?\d", ln) for ln in lines if not ln.startswith(";")),
               "map: C words written although no chunk turns the table")
         check(any(re.match(r"G1 B-45\.000", ln) for ln in lines), "map: no turn to B -45")
-        hot_bed = [ln for ln in lines if re.match(r"M1(40|90) S[1-9]", ln)]
-        check(not hot_bed, f"map: bed heat passed through from Forca (the bed heater is retired): {hot_bed[:2]}")
+        beds = [ln.split(";")[0].strip() for ln in lines if re.match(r"M1(40|90) ", ln)]
+        check("M190 S60" in beds and "M140 S55" in beds, f"map: Forca's bed temps not kept (60 first, 55 later): {beds[:4]}")
         check(sum(ln.startswith("SET_PRESSURE_ADVANCE ADVANCE=0.04") for ln in lines) == 1,
               "map: Forca's pressure advance not carried over once")
         # the first arm layer sits 0.3 above the cut plane, along the arm direction
@@ -1547,7 +1546,8 @@ def build_parser():
     m.add_argument("--plate-tol", type=float, default=1.0, help="G-code centre vs plate centre, mm")
     m.add_argument("--height-tol", type=float, default=1.0, help="G-code height vs chunk height, mm")
     m.add_argument("--nozzle-temp", type=int, default=None, help="default: from chunk 0's G-code")
-    m.add_argument("--bed-temp", type=int, default=0, help="default 0: the bed heater is retired (DECISIONS 12-12)")
+    m.add_argument("--bed-temp", type=int, default=None,
+                   help="default: Forca's bed temperatures. Give one (0 once the bed heater is retired) to force them all")
     m.add_argument("--fan", type=float, default=0, help="fan during the prime line, percent (the body has Forca's)")
     m.add_argument("--purge", type=float, default=10.0)
     m.add_argument("--retract", type=float, default=4.0, help="retract for transitions, mm (Bowden)")
