@@ -45,7 +45,7 @@ move. "Order" = the housing may need re-pinning because the two boards order the
 | Filament runout | MT_DET `PA4` | **DIAG5** `PG13` | Polarity still never verified |
 | Turntable home switch (new) | — | **DIAG6** `PG14` | |
 | Hotend heater (ribbon 25–30) | HE0 | **HE0** `PA0` (Pro V1.1; the plain V1.1 is PA2) | Screw terminals, either way round |
-| Hotend thermistor (ribbon 5 / 12) | TH1 `PC1` | **T0** `PF4` | 2-pin, either way round |
+| Hotend thermistor (ribbon 5 / 12) | TH1 `PC1` | **T0** `PF4` | 2-pin, either way round, unless one wire is also grounded elsewhere (the old ribbon's was): that wire → GND, or it reads ~480 °C |
 | Bed thermistor | TB1 `PC0` | **TB** `PF3` | 2-pin |
 | Bed MOSFET signal (external MOSFET) | H-BED `PA0` | **HB** (bed output) `PA1` | Polarity: + to the MOSFET input +. The bed output is fed by the board's BED power input, so that input needs 24 V even though only the MOSFET signal is drawn from it. Keep the external MOSFET |
 | Part blower (ribbon 7 + / 8 −) | FAN `PB1` | **FAN0** `PA8` | Fan voltage jumper on **Vin (24 V)**. **Polarity:** early boards have fan + and − printed swapped; check with a meter |
