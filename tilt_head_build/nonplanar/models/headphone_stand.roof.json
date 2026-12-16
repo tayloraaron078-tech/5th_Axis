@@ -1,0 +1,8 @@
+{
+  "type": "roof_x",
+  "origin": [150.0, 150.0],
+  "ridge_radius": 4.0,
+  "slope": 1.0,
+  "ramp": [95.0, 165.0],
+  "note": "roof layers 45 deg, ramp 95..165 (flat h), ridge r4 at X150; Beats Solo3 headphone stand (base + lower post flat, saddle in full roof; tip rho ~53 < ramp 70, no folds)"
+}
