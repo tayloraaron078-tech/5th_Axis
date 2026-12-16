@@ -645,8 +645,11 @@ def cmd_unflatten(a):
 
     # ---- second pass: emit
     stats = dict(j_min=9, j_max=0, h_min=9, h_max=0, n=0)
-    start_prime = (bend.x0 - 30.0, bend.y0 - 30.0)
-    g4.write_start(w, ga, start_prime, (bend.x0 + 30.0, bend.y0 - 30.0),
+    # 2026-12-16: purge blob + prime line 12 mm in front of the first layer (brim included), not at a
+    # fixed origin - 30: the headphone stand's 92 mm base covered the old spot and printed over the blob.
+    py = min(bend.y0 - 30.0, min(p[1] for p in fx) - 12.0)
+    start_prime = (bend.x0 - 30.0, py)
+    g4.write_start(w, ga, start_prime, (bend.x0 + 30.0, py),
                    f"bend4axis unflatten {os.path.basename(a.gcode)}")
     if pa:
         w.emit(pa + " ; from the flat file")
