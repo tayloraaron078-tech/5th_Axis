@@ -6,8 +6,8 @@
 // tape-measured: check with carriage_template.stl). The frame holds the bearing housing at the centre
 // and the motor tower behind it. A hardened 8 mm rod turns in 2 x 608-2RS; the metal 80T GT2 pulley
 // (8 mm bore) is set-screwed on the rod above the housing, and a rigid 8 mm flange coupling on the rod
-// top bolts to the DECK: the old bed aluminium cut to a 270 mm round (5.15 mm with its magnet), carrying
-// the SuperTack 270 cold plate. Unheated (heater + slip ring deferred), so C turns without limit.
+// top bolts to the DECK: a bought 270 mm disc (owner 2026-12-18; the stock bed is no longer cut), carrying
+// a magnet sheet and a 270 PEI spring steel sheet. Unheated (heater + slip ring deferred), so C turns without limit.
 // Motor (spare Q5 NEMA17, shaft up, 20T) hangs from the tower top, 260 mm 2GT loop, 4:1 as before.
 //
 // Load path: deck -> coupling -> rod -> 80T pulley hub -> thin washer (inner race only) -> upper
@@ -20,7 +20,7 @@
 // GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley. Flange coupling + springs: real, 2026-12-18.
 // The rod is 8 x 100 as ordered: this stack needs it CUT (see the echo) or the deck sits higher.
 
-part = "assembly";   // [assembly, frame, collar, washer, flag, section, check]
+part = "assembly";   // [assembly, frame, collar, washer, flag, drill, section, check, check_drill]
 
 /* [Carriage and springs] */
 hole_dx = 251.2; hole_dy = 239.9;   // corner hole centres (owner 12-14, revised from 249.2 x 242.9; template check pending)
@@ -73,7 +73,9 @@ washer_t = 1; washer_od = 11.5;   // inner-race-only thrust washer under the 80T
 collar_h = 8; collar_d = 19;
 
 /* [Deck] */
-deck_d = 270; deck_t = 5.15;   // aluminium + magnet (owner); cold plate on top (MEASURE when it arrives)
+deck_d = 270; disc_t = 3;        // bought aluminium disc (owner 12-18)
+mag_t = 1.5; sheet_t = 0.8;      // magnet sheet + PEI spring steel sheet on top (owner 12-18)
+deck_t = disc_t + mag_t + sheet_t;   // whole stack, 5.3
 
 /* [Homing] C home = a cam flag under the deck edge passing the spare button switch (C + NC, as Z and
    tilt) on a post at the front (-Y) of the frame. The flag's base face misses the button by sw_gap; only
@@ -84,9 +86,16 @@ flag_depth = 8;      // radial thickness of the flag body (inward from flag_r)
 flag_h = 13;         // hangs this far below the deck underside
 flag_lift = 1.2; sw_gap = 0.4;   // bump presses the button 0.8 (switch slots give +-2 to set it)
 flag_steep = 4; flag_ramp = 20; flag_pad = 10;   // arc mm: steep face, ramp back, plain flag each end
-flag_tab_t = 4;      // mounting tab against the deck: 2 x M3 into tapped holes in the deck underside
+flag_tab_t = 4;      // mounting tab against the deck: 2 x M3 x 6 into tapped holes in the disc (4 tab + 2 of the 3 mm disc)
 sw_l = 19.85; sw_h = 10.5; sw_t = 6.4; btn_up = 4.0; btn_dn = 3.0;   // same switch as turntable.scad
 hole_pitch_sw = 9.5; hole_e_sw = 2.85; btn_off = 2.2; m2_tap = 1.8;
+
+/* [Deck drill template] sits on the disc's underside, 3 lips over its edge; guides all 6 M3 tap holes */
+dt_t = 8;            // thickness = length of the drill guides
+dt_bore = 2.7;       // guide for a 2.5 drill (M3 tap size)
+dt_clear = 0.3;      // radial gap, lips to disc edge (raise it if the print will not go on)
+dt_lip_h = 2.5; dt_lip_t = 4; dt_lip_a = 8;   // lip: less than disc_t so the disc still lies flat; half-angle
+dt_hub_r = 22; dt_arm_w = 16; dt_flag_w = 34;
 
 /* [Frame] */
 plate_t = 6;         // frame plate
@@ -256,6 +265,8 @@ module flag2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad, n = 120)
     polygon(concat(
         [for (i = [0 : n]) let(a = a0 + (a1 - a0) * i / n) flag_rad(a) * [cos(a - 90), sin(a - 90)]],
         [for (i = [n : -1 : 0]) let(a = a0 + (a1 - a0) * i / n) (flag_r - flag_depth) * [cos(a - 90), sin(a - 90)]]));
+flag_hole_r = flag_r - flag_depth - 7;           // the flag's 2 screw holes (flag and drill template)
+flag_hole_a = let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) [a0 + 0.35 * (a1 - a0), a1 - 0.2 * (a1 - a0)];
 module flag_at_deck() difference() {   // in table coordinates (steep face at -Y = the switch, angle 0)
     union() {
         translate([0, 0, flag_z0]) linear_extrude(flag_h) flag2d();
@@ -263,12 +274,40 @@ module flag_at_deck() difference() {   // in table coordinates (steep face at -Y
             let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) hull() for (a = [a0, a1])
                 for (r = [flag_r - flag_depth - 12, flag_r - flag_depth + 1]) rotate(a - 90) translate([r, 0]) circle(d = 8);
     }
-    let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad)
-    for (a = [a0 + 0.35 * (a1 - a0), a1 - 0.2 * (a1 - a0)])
-        rotate(a - 90) translate([flag_r - flag_depth - 7, 0, deck_z0 - flag_tab_t - 1]) {
+    for (a = flag_hole_a)
+        rotate(a - 90) translate([flag_hole_r, 0, deck_z0 - flag_tab_t - 1]) {
             cylinder(d = 3.4, h = flag_tab_t + 2);
             translate([0, 0, -flag_h]) cylinder(d = 6.5, h = flag_h + 1);   // screw head access from below
         }
+}
+// drill template, z = 0 on the disc face, lips down. Same hole numbers as the coupling and the flag.
+dt_a = (flag_hole_a[0] + flag_hole_a[1]) / 2 - 90;   // the flag arm's direction
+dt_holes = concat([for (i = [0 : 3]) cpl_bc / 2 * [cos(dt_a + 45 + 90 * i), sin(dt_a + 45 + 90 * i)]],
+                  [for (a = flag_hole_a) flag_hole_r * [cos(a - 90), sin(a - 90)]]);
+module drill_template() difference() {
+    union() {
+        linear_extrude(dt_t) intersection() {
+            circle(r = deck_d / 2 + dt_clear + dt_lip_t, $fn = 360);
+            union() {
+                circle(r = dt_hub_r);
+                for (i = [0 : 2]) rotate(dt_a + 120 * i) translate([0, -dt_arm_w / 2]) square([deck_d, dt_arm_w]);
+                rotate(dt_a) translate([flag_hole_r, 0]) square([20, dt_flag_w], center = true);
+                dt_lips();
+            }
+        }
+        translate([0, 0, -dt_lip_h]) linear_extrude(dt_lip_h + 1) dt_lips();
+    }
+    for (p = dt_holes) translate([p[0], p[1], -1]) {
+        cylinder(d = dt_bore, h = dt_t + 2);
+        translate([0, 0, dt_t + 0.2]) cylinder(d1 = dt_bore, d2 = dt_bore + 1.6, h = 0.81);   // lead-in
+    }
+}
+module dt_lips() for (i = [0 : 2]) intersection() {
+    difference() {
+        circle(r = deck_d / 2 + dt_clear + dt_lip_t, $fn = 360);
+        circle(r = deck_d / 2 + dt_clear, $fn = 360);
+    }
+    rotate(dt_a + 120 * i) polygon([[0, 0], 200 * [cos(dt_lip_a), -sin(dt_lip_a)], 200 * [cos(dt_lip_a), sin(dt_lip_a)]]);
 }
 module washer() difference() { cylinder(d = washer_od, h = washer_t); translate([0, 0, -1]) cylinder(d = brg_id + 0.3, h = 3); }
 
@@ -296,6 +335,11 @@ if (part == "frame") frame();
 else if (part == "collar") collar();
 else if (part == "washer") washer();
 else if (part == "flag") translate([0, 0, deck_z0]) rotate([180, 0, 0]) flag_at_deck();   // print tab-down
+else if (part == "drill") translate([0, 0, dt_t]) rotate([180, 0, 0]) drill_template();   // print lips up
+else if (part == "check_drill") {   // must render EMPTY: template vs disc, and M3 screws at the holes vs the flag
+    intersection() { drill_template(); translate([0, 0, -disc_t - 0.01]) cylinder(d = deck_d, h = disc_t, $fn = 360); }
+    intersection() { flag_at_deck(); for (p = dt_holes) translate([p[0], p[1], deck_z0 - 30]) cylinder(d = 3, h = 31); }
+}
 else if (part == "section") difference() {
     union() { color("orange") frame(); color("silver") rotating(); color("dimgray") motor_ghost(); }
     translate([0, -300, -50]) cube([300, 600, 200]);
@@ -316,5 +360,5 @@ else {
     color("red") belt_heads();
     color("red") translate([btn_off - sw_l / 2, sw_y - sw_h, sw_z0]) cube([sw_l, sw_h, sw_t]);
     color("red") translate([-1, sw_y, sw_z0 + sw_t / 2 - 1]) cube([2, btn_up, 2]);
-    color("black") translate([0, 0, deck_z1]) cylinder(d = deck_d, h = 0.5);
+    color("black") translate([0, 0, deck_z1]) cylinder(d = deck_d, h = 0.1);
 }
