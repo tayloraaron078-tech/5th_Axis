@@ -17,7 +17,7 @@
 // Coordinates: origin = table axis at the frame's underside (= top of the springs), Z up, +Y = back
 // (motor behind the table, as before), X = the printer's X.
 //
-// GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley, springs. Flange coupling: real, 2026-12-18.
+// GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley. Flange coupling + springs: real, 2026-12-18.
 // The rod is 8 x 100 as ordered: this stack needs it CUT (see the echo) or the deck sits higher.
 
 part = "assembly";   // [assembly, frame, collar, washer, flag, section, check]
@@ -25,8 +25,10 @@ part = "assembly";   // [assembly, frame, collar, washer, flag, section, check]
 /* [Carriage and springs] */
 hole_dx = 251.2; hole_dy = 239.9;   // corner hole centres (owner 12-14, revised from 249.2 x 242.9; template check pending)
 m4_hole = 4.5;
-spring_d = 9.5;      // MEASURE: stock spring outside diameter (seat recess under each pad)
-spring_h = 12;       // MEASURE: spring height with the knob set mid-range = frame underside above the carriage
+spring_d = 8;        // stock spring outside diameter (owner 12-18; seat recess under each pad)
+spring_h = 15;       // spring height (owner 12-18)
+spring_seat = 1.5;   // the spring sits this deep in the pad
+frame_up = spring_h - spring_seat;   // frame underside above the carriage (less as the knobs squeeze the spring)
 screw_top = 6.75;    // tallest wheel/belt screw head above the carriage (owner)
 // Belt-end clamp screws on the carriage, under the hub (owner 12-15, measured with carriage_template on the
 // carriage, facing the printer's front): centre 103.8 in from the inside edge of the template's RIGHT (+X)
@@ -125,7 +127,7 @@ tw_y0 = motor_y - motor_s / 2 - slot_back - 0.5;
 tw_y1 = motor_y + motor_s / 2 + slot_fwd + 0.5;
 
 echo(str("Belt plane Z ", belt_z, ". Deck underside Z ", deck_z0, ", deck top Z ", deck_z1,
-         " above the frame underside (+ spring ", spring_h, " = ", deck_z1 + spring_h, " above the carriage)."));
+         " above the frame underside (+ ", frame_up, " on the springs = ", deck_z1 + frame_up, " above the carriage)."));
 echo(str("ROD LENGTH needed ", rod_len, " mm (ordered 100: cut ", 100 - rod_len, ")."));
 echo(str("Coupling Z ", cpl_z0, "-", deck_z0, ", set screws at Z ", deck_z0 - cpl_ss_z, " = ",
          rod_z1 - (deck_z0 - cpl_ss_z), " below the rod top (grind 2 opposed flats there)."));
@@ -133,7 +135,7 @@ echo(str("Bearings: lower Z ", brg1_z0, "-", brg1_z1, ", upper Z ", brg2_z0, "-"
          ". Collar Z ", collar_z0, "-", collar_z1, ". Motor at Y ", motor_y, "."));
 echo(str("Belt screw recesses at ", belt_screws, ", d ", belt_rec_d, " x ", belt_rec_h, " deep; wall to the bearing bore ",
          min([for (p = belt_screws) norm(p)]) - belt_rec_d / 2 - (brg_od + brg_fit) / 2, " mm."));
-echo(str("Corner bolts: M4 x ", plate_t + spring_h, " + carriage plate + knob thread (reuse the stock bolts if long enough)."));
+echo(str("Corner bolts: M4 x ", plate_t + frame_up, " + carriage plate + knob thread (reuse the stock bolts if long enough)."));
 flag_z0 = deck_z0 - flag_h;
 sw_z0 = deck_z0 - flag_h / 2 - sw_t / 2;        // switch body bottom (button at the flag's mid-height)
 sw_y = -(flag_r + sw_gap + btn_up);              // switch face toward the axis (button points +Y)
@@ -144,7 +146,7 @@ echo(str("Switch post: button at Y ", sw_y + btn_up, ", body Z ", sw_z0, "-", sw
          ", arc ", fa_steep + fa_ramp + 2 * fa_pad, " deg."));
 assert(cpl_gap >= gap, "Coupling hub rubs the 80T pulley");
 assert(collar_z0 >= 0, "Collar/rod would hang below the frame: lower the belt plane or shorten brg_sp");
-assert(spring_h - (0) > screw_top + 1, "Frame underside too close to the carriage screw heads");
+assert(frame_up > screw_top + 1, "Frame underside too close to the carriage screw heads");
 assert(tw_y0 - tower_wall > pul_od / 2 + gap, "Motor tower hits the 80T pulley");
 assert(motor_y - motor_s / 2 - slot_back > pul_od / 2 + 2, "Motor body hits the 80T pulley");
 assert(tw_y1 + 0 < ring_r - ring_w / 2 + 12, "Tower runs past the ring");
@@ -217,7 +219,7 @@ module frame() difference() {
     // corner bolt holes + spring seats underneath
     for (c = corners) translate(c) {
         translate([0, 0, -1]) cylinder(d = m4_hole, h = plate_t + 2);
-        translate([0, 0, -1]) cylinder(d = spring_d + 0.6, h = 1 + 1.5);
+        translate([0, 0, -1]) cylinder(d = spring_d + 0.6, h = 1 + spring_seat);
     }
 }
 
