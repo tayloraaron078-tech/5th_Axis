@@ -17,7 +17,7 @@
 // Coordinates: origin = table axis at the frame's underside (= top of the springs), Z up, +Y = back
 // (motor behind the table, as before), X = the printer's X.
 //
-// GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley, flange coupling, springs.
+// GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley, springs. Flange coupling: real, 2026-12-18.
 // The rod is 8 x 100 as ordered: this stack needs it CUT (see the echo) or the deck sits higher.
 
 part = "assembly";   // [assembly, frame, collar, washer, flag, section, check]
@@ -53,10 +53,15 @@ pul_teeth_h = 9;     // teeth + both flanges, centred on the belt plane
 pul_hub_d = 28;      // hub diameter
 pul_hub_h = 7;       // hub height below the lower flange
 
-/* [Flange coupling - MEASURE] (typical 8 mm rigid flange coupling) */
-cpl_len = 18;        // overall, flange face to hub end
-cpl_fl_d = 22; cpl_fl_t = 4; cpl_hub_d = 14;
-cpl_bc = 16;         // bolt circle (4 x M3)
+/* [Flange coupling] (real part, from the owner's flange.STEP 2026-12-18) */
+cpl_len = 13;        // overall, flange face to hub end
+cpl_fl_d = 32; cpl_fl_t = 3; cpl_hub_d = 16;
+cpl_bore = 8.04;
+cpl_bc = 24.1; cpl_bolt_d = 3.8;   // 4 holes at 90 deg
+cpl_ss_d = 3.1; cpl_ss_z = 8.04;   // 2 opposed set screw holes: distance from the flange (deck) face;
+                                   // on a line 45 deg from the bolt holes
+cpl_gap = 6;         // 80T pulley top -> hub end. The coupling clamps anywhere on the rod, so this holds the
+                     // deck at Z 75.5 (the frame's switch post is built for that height). 1 is the minimum.
 
 /* [Bearings] 608-2RS */
 brg_od = 22; brg_id = 8; brg_w = 7; brg_fit = 0.15;
@@ -108,7 +113,7 @@ pul_z1 = belt_z + pul_teeth_h / 2;
 brg2_z1 = pul_z0 - washer_t;  brg2_z0 = brg2_z1 - brg_w;   // upper bearing
 brg1_z0 = brg2_z0 - brg_sp;   brg1_z1 = brg1_z0 + brg_w;   // lower bearing
 collar_z1 = brg1_z0 - washer_t / 2;  collar_z0 = collar_z1 - collar_h;
-cpl_z0 = pul_z1 + gap;
+cpl_z0 = pul_z1 + cpl_gap;
 deck_z0 = cpl_z0 + cpl_len;  deck_z1 = deck_z0 + deck_t;
 rod_z0 = collar_z0;  rod_z1 = deck_z0 - 1;
 rod_len = rod_z1 - rod_z0;
@@ -122,6 +127,8 @@ tw_y1 = motor_y + motor_s / 2 + slot_fwd + 0.5;
 echo(str("Belt plane Z ", belt_z, ". Deck underside Z ", deck_z0, ", deck top Z ", deck_z1,
          " above the frame underside (+ spring ", spring_h, " = ", deck_z1 + spring_h, " above the carriage)."));
 echo(str("ROD LENGTH needed ", rod_len, " mm (ordered 100: cut ", 100 - rod_len, ")."));
+echo(str("Coupling Z ", cpl_z0, "-", deck_z0, ", set screws at Z ", deck_z0 - cpl_ss_z, " = ",
+         rod_z1 - (deck_z0 - cpl_ss_z), " below the rod top (grind 2 opposed flats there)."));
 echo(str("Bearings: lower Z ", brg1_z0, "-", brg1_z1, ", upper Z ", brg2_z0, "-", brg2_z1,
          ". Collar Z ", collar_z0, "-", collar_z1, ". Motor at Y ", motor_y, "."));
 echo(str("Belt screw recesses at ", belt_screws, ", d ", belt_rec_d, " x ", belt_rec_h, " deep; wall to the bearing bore ",
@@ -135,6 +142,7 @@ fa_steep = flag_steep * deg; fa_ramp = flag_ramp * deg; fa_pad = flag_pad * deg;
 echo(str("Switch post: button at Y ", sw_y + btn_up, ", body Z ", sw_z0, "-", sw_z0 + sw_t,
          ". Flag Z ", flag_z0, "-", deck_z0, ", r ", flag_r - flag_depth, "-", flag_r + flag_lift,
          ", arc ", fa_steep + fa_ramp + 2 * fa_pad, " deg."));
+assert(cpl_gap >= gap, "Coupling hub rubs the 80T pulley");
 assert(collar_z0 >= 0, "Collar/rod would hang below the frame: lower the belt plane or shorten brg_sp");
 assert(spring_h - (0) > screw_top + 1, "Frame underside too close to the carriage screw heads");
 assert(tw_y0 - tower_wall > pul_od / 2 + gap, "Motor tower hits the 80T pulley");
