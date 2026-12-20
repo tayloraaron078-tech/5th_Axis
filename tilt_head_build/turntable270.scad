@@ -44,11 +44,13 @@ belt_rec_h = belt_head_h + 1;   // 4.5 deep: clears the heads even with the fram
 
 /* [Motor and belt] (same motor, belt and 4:1 as turntable.scad) */
 motor_len = 39.4; motor_s = 42.3; motor_hole = 31 / 2; motor_boss_d = 22;
-motor_clear = 0.6;   // motor back cap above the frame underside
+motor_clear = 6.5;   // motor back cap above the frame underside: level with the plate top (plate_t + 0.5), so it slides clear
+                     // of the plate and its plug clears the ring (owner 12-20: at 0.6 the plug hit the ring, belt could not be tightened)
+plug_notch_w = 18;   // notch in the ring rib behind the motor for the motor plug (owner 12-20)
 pulley_tc = 13;      // 20T tooth centre above the motor face: SLIDE IT UP 1 (measured 12 on 12-12; movable +6/-4).
                      // The real 80T flanges add 1 mm each side of the belt, so its belt plane sits 1 higher.
 loop_t = 130; big_t = 80; small_t = 20;
-slot_back = 2; slot_fwd = 8;   // motor travel toward / away from the table (prototype lesson 12-13)
+slot_back = 2; slot_fwd = 12;  // motor travel toward / away from the table (prototype lesson 12-13; fwd 8 -> 12, 12-20)
 
 /* [80T pulley] (real part, from the owner's parts.STEP 2026-12-19; 8 mm bore, hub below the teeth, 18 overall) */
 pul_od = 55;         // over the flanges
@@ -64,7 +66,7 @@ cpl_bc = 24.1; cpl_bolt_d = 3.8;   // 4 holes at 90 deg
 cpl_ss_d = 3.1; cpl_ss_z = 8.04;   // 2 opposed set screw holes: distance from the flange (deck) face;
                                    // on a line 45 deg from the bolt holes
 cpl_gap = 4;         // 80T pulley top -> hub end. The coupling clamps anywhere on the rod, so this holds the
-                     // deck at Z 75.5 (the frame's switch post is built for that height). 1 is the minimum.
+                     // deck at Z 81.4 (75.5 before the motor was raised 12-20; switch post follows). 1 is the minimum.
 
 /* [Bearings] 608-2RS */
 brg_od = 22; brg_id = 8; brg_w = 7; brg_fit = 0.15;
@@ -213,8 +215,11 @@ module frame() difference() {
     translate([0, 0, -1]) cylinder(d = lip_d, h = brg2_z1 + 2);
     // collar access windows (tighten the collar's M3 through these)
     for (a = [0, 180]) rotate(a) translate([0, -6, collar_z0 + 1]) cube([hous_r + 10, 12, collar_h - 2]);
-    // motor pocket (through the plate; motor hangs from the top plate)
+    // motor pocket, open through the plate so the motor goes in from below; it hangs from the top plate,
+    // its back cap level with the plate top (owner 12-20: a closed bottom left no way in)
     translate([-tw_x, tw_y0, -1]) cube([2 * tw_x, tw_y1 - tw_y0, motor_face + 1]);
+    // plug notch: through the raised ring rib behind the motor, down to the plate top
+    translate([-plug_notch_w / 2, tw_y0, plate_t]) cube([plug_notch_w, ring_r + ring_w, rib_h]);
     // top plate slots: pilot boss + 4 x M3 (motor slides in Y)
     translate([0, motor_y - slot_back, motor_face - 1]) linear_extrude(tower_top_t + 2) {
         slot2d(slot_back + slot_fwd, motor_boss_d + 0.6);
