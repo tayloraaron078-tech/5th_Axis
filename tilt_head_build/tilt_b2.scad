@@ -16,22 +16,23 @@
 //   - Filament path: the 4.25 PTFE bore runs down to a shoulder 1.2 above the X1E tab; below it a cone
 //     3.0 -> 2.2 lands on the 2 mm inlet. Use a pass-through M10 fitting (tube to the shoulder) or
 //     a PTFE spacer under a stop-type fitting. The hotend tab sits between two locating lips.
-//   - ADXL345 dock (dovetail on the blower block top, one thumbscrew) + a wiring tie-bar.
+//   - ADXL345 carrier (2 x M3 into the blower block top; the board's own M6 screw holds it) + a wiring tie-bar.
 //   - The blower block, duct mount and nozzle keep the same layout relative to the nozzle, so the
 //     printed duct (and the probe dock on its wing) still fit. The nozzle moves 0.7 mm forward and,
 //     with the 260 loop, the pivot sits 2.4 mm higher on the plate.
 // DRAFT 2 (2026-12-17): tilt switch on a pad of the front arm (2 x M2 into the bracket), flag lug molded
 // on the cradle (same place as the old flag: the probe passes under it), hard stop = a tooth on the
 // cradle against an M3 stop screw in a boss on the bracket. Probe + dock checked as they ride with the
-// duct. Still open: head_model.json update, ADXL board real size, spring choice, real 80T sizes.
+// duct. Still open: head_model.json update, spring choice.
+// 2026-12-19: real 80T and ADXL345 V2.0 sizes (owner's parts.STEP). The 80T flanges are 2.0 thick, not 1.2:
+// the back plate gets a relief pocket behind the pulley, and everything in front of it moves 0.8 forward.
 //
-// ASSUMED (measure before printing): 80T pulley flange 55, tooth width 7, flange 1.2, hub 30 x 7;
-// ADXL board 33 x 26 (sled holes 2 x M3, 27 apart); constant-force spring coil 16 dia x 8 wide.
+// ASSUMED (measure before printing): constant-force spring coil 16 dia x 8 wide.
 //
 // Coordinates as tilt_pivot.scad: origin = motor shaft centre on the plate's FRONT face, X right,
 // Z up (seen from the front), d = depth in front of the plate face (world Y = -d).
 
-part = "assembly";   // [assembly, bracket, cradle, sled, spool, check, check_probe]
+part = "assembly";   // [assembly, bracket, cradle, sled, spool, check, check_button, check_probe, check_sled, check_board, check_screws]
 B = 0;               // preview tilt (deg); + = nozzle swings toward +X
 
 /* [Plate and motor] (unchanged, from plate.STEP) */
@@ -39,6 +40,9 @@ plate_t = 3.15;
 plate_bottom_z = -69; plate_top_z = 21; plate_right_x = 21;
 plate_holes = [[-20.5, -29.5], [-14, -37], [-36, -34.55], [-36, -64.3]];
 bump_holes  = [[-2.01, -47.01], [12.01, -47.01]];
+// The plate hole at [-14, -37] is NOT used: the front arm covers it, and a driver channel there would cut the
+// tilt switch's outer M2 hole. [-20.5, -29.5] is 10 mm away.
+used_holes = [plate_holes[0], plate_holes[2], plate_holes[3]];
 bump_r = 3; bump_h = 3.55;
 belt_d = 14.5;        // belt plane, fixed by the motor's 20T (tooth centre 17.65 from the motor face)
 shaft_out = 20;
@@ -50,10 +54,13 @@ slot_travel = 4;
 motor_pitch_r = 20 * 2 / (2 * PI);
 pul_teeth = 80;
 
-/* [80T pulley] (ASSUMED - measure the spare) */
+/* [80T pulley] (real part, from the owner's parts.STEP 2026-12-19: 18 long overall, bore 8) */
 pul_fl_d = 55;        // flange diameter
 pul_tooth_w = 7;      // between the flanges
-pul_fl_t = 1.2;
+pul_fl_t = 2;
+pul_teeth_od = 50.4;  // outside of the teeth
+pul_gap = 0.6;        // pulley back face to the floor of its relief pocket in the back plate
+pul_pocket_c = 1;     // pocket radius beyond the flange
 pul_hub_d = 30; pul_hub_l = 7;   // hub faces FORWARD (toward the cradle)
 
 /* [Shaft and bearings] */
@@ -66,7 +73,9 @@ shaft_d = 8; dflat = 0.5;   // D-shaft (or ground flat), flat on TOP at B = 0
 bracket_t = 9;        // back plate
 hole_r_pad = 6; boss_r = 15;
 bump_clear = 0.4;
-m3_clear = 3.4; head_cb = 3.3;
+m3_clear = 3.4; head_cb = 3.3;         // plate holes: M3 x 8 socket head
+bump_cb = 2.3;        // bump holes: M3 x 8 BUTTON head (1.65 high), sunk so the pulley flange clears it
+acc_d = 6.4;          // driver channels to the bump screws, through the bridge and the front arm
 jack_x = 13.3; jack_dd = 2.5;          // M3 x 10 set screw (1.5 mm key) as the jack, under the bump
 jack_pilot = 2.5; jack_thread = 7; jack_key = 2.4;
 jack_exit_z = -86;
@@ -128,10 +137,20 @@ blk_z0 = 8; blk_top_pad = 4.5; blk_side_pad = 4.5;
 coupling_r = 7; coupling_gap = 1;
 insert_d = 4.0; insert_depth = 6; insert_lead_d = 4.5; insert_lead_h = 1;
 
-/* [ADXL345 dock] (board size ASSUMED) */
-adxl_l = 33; adxl_w = 26; adxl_hole_pitch = 27;
-dt_w = 10; dt_h = 3; dt_ang = 60;   // dovetail: width at the top face, depth, flank angle
-sled_t = 3;
+/* [ADXL345 carrier] (BTT ADXL345 V2.0, from the owner's parts.STEP 2026-12-19) */
+adxl_l = 33.6; adxl_w = 15.6; adxl_t = 1.6;   // PCB (35.0 long with the USB port, 5.1 thick overall)
+adxl_usb_out = 1.4; adxl_usb_w = 9; adxl_usb_l = 7.5; adxl_h = 5.1;   // USB port: overhang, width, length, top
+adxl_m6_usb = 13.15;  // M6 hole centre from the PCB's USB end (6.3 hole, centred across the width)
+adxl_btn_z = 1.75;    // a side button sticks 1.5 out of one long edge, this far above the PCB's underside
+adxl_usb = -1;        // USB port toward -X (the tie-bar side) or +1
+wash_d = 13.1; wash_t = 2.2; m6_len = 8;      // silicone washer (6.05 bore), M6 x 8 socket head
+// ONE washer, under the screw head: the board sits hard on the carrier so it feels the real vibration,
+// and 4.2 mm of screw is left for the plastic (with both washers only 2.0).
+m6_pilot = 5.3;       // the M6 cuts its own thread
+sled_t = 6;           // carrier thickness
+sled_x = [-2.55, 13.45];      // 2 x M3 x 12 into the block top, clear of the blower inserts
+sled_cb = 3.3; sled_pilot = 2.6; sled_pilot_l = 10.5;   // the screws reach 9.3 in
+adxl_lip = 1.2; adxl_lip_h = 1.4; adxl_c = 0.2;   // lips along both long edges stop the board turning
 
 $fn = 64;
 
@@ -152,6 +171,7 @@ pul_d1 = belt_d + pul_tooth_w / 2 + pul_fl_t;       // front flange face
 hub_d1 = pul_d1 + pul_hub_l;                         // hub front face
 brg1_d0 = bracket_t - brg_w - 0.5;                   // rear bearing (seated from the front)
 arm_d0 = hub_d1 + shim_t - 0.2;                      // front arm back face (bearing sits 0.2 proud)
+pul_pocket_d = min(bracket_t, pul_d0 - pul_gap);     // pocket floor
 brg2_d0 = hub_d1 + shim_t;                           // front bearing back face
 brg2_d1 = brg2_d0 + brg_w;
 arm_d1 = arm_d0 + arm_t;
@@ -201,7 +221,12 @@ echo(str("Cord travel over B -95..+100: ", cord_r * PI * 195 / 180, " mm (consta
 
 // ---------------------------------------------------------------- checks
 assert(abs(loop_len(pivot_drop) - belt_loop) < 0.3, "pivot_drop does not fit the belt loop at mid-slot");
-assert(pul_d0 >= bracket_t + 0.6, "Pulley rubs the back plate");
+assert(brg1_d0 + brg_w - pul_pocket_d <= 0.5, "Pulley pocket leaves too little of the rear bearing seat");
+assert(pul_d0 >= bracket_t - bump_cb + 1.65 + 0.5, "Pulley flange rubs the bump screw heads");
+assert(pul_d0 >= brg1_d0 + brg_w + 0.4, "Pulley rubs the rear bearing");
+for (p = used_holes) assert(norm([p[0], p[1] - slot_travel / 2 - pivot_z]) - 3.1 >= pul_fl_d / 2 + pul_pocket_c, "Pulley pocket reaches a screw head");
+assert(m6_len - wash_t - adxl_t >= 4 && m6_len - wash_t - adxl_t <= sled_t - 0.5, "M6 grip in the carrier");
+for (x = sled_x, e = arm_end) assert(abs(x - e[0]) >= insert_lead_d / 2 + sled_pilot / 2 + 2, "Carrier screw hits a blower insert");
 assert(belt_d + 4.5 <= shaft_out + 0.5, "Motor pulley off the end of the motor shaft");
 assert(bridge_z[0] - pivot_z >= pul_fl_d / 2 + 2, "Bridge too close to the pulley flange");
 assert(strand_x(bridge_z[0]) - bridge_hw[0] >= strand_clear, "Bridge bottom too close to the belt strands");
@@ -270,8 +295,11 @@ module bracket() difference() {
         // spool axle boss, to the cord plane
         dcyl(spool_d * 0.6, arm_d1 - 0.01, cord_d - spool_w / 2 - 0.3, spool_x, pivot_z + spool_up);
     }
-    for (p = concat(plate_holes, bump_holes)) dslab(-1, bracket_t + 1) vslot(p, m3_clear);
-    for (p = plate_holes) dslab(bracket_t - head_cb, bracket_t + 1) vslot(p, 6.2);   // heads under the belt
+    for (p = concat(used_holes, bump_holes)) dslab(-1, bracket_t + 1) vslot(p, m3_clear);
+    // bump screws: driver channels from the front; the right one runs out through the bridge's edge
+    for (p = bump_holes) dslab(bracket_t - bump_cb, arm_d1 + 1) vslot(p, acc_d);
+    dslab(bracket_t + 0.01, arm_d1 + 1) hull() for (x = [0, 6]) translate([x, 0]) vslot(bump_holes[1], acc_d);
+    for (p = used_holes) dslab(bracket_t - head_cb, bracket_t + 1) vslot(p, 6.2);   // heads under the belt
     // jack: M3 set screw threaded up under the bump, 1.5 mm key from below
     translate([jack_x, -jack_dd, jack_tz - 1]) cylinder(d = jack_pilot, h = jack_thread + 2);
     translate([jack_x, -jack_dd, jack_exit_z - 20]) cylinder(d = jack_key, h = jack_tz - jack_exit_z + 20);
@@ -279,6 +307,8 @@ module bracket() difference() {
     // rear bearing: seat from the front, 1.5 mm shoulder at the back
     dcyl(brg_od + brg_fit, brg1_d0, bracket_t + 1, 0, pivot_z);
     dcyl(lip_hole, -1, brg1_d0 + 0.01, 0, pivot_z);
+    // relief behind the pulley's back flange
+    dslab(pul_pocket_d, bracket_t + 0.01) translate([0, pivot_z]) circle(r = pul_fl_d / 2 + pul_pocket_c);
     // front bearing: seat from the back, lip at the front
     dcyl(brg_od + brg_fit, arm_d0 - 1, brg2_d1, 0, pivot_z);
     dcyl(lip_hole, brg2_d1 - 0.01, arm_d1 + 1, 0, pivot_z);
@@ -350,33 +380,48 @@ module cradle() difference() {
         dcyl(insert_d, plate_d0 - insert_depth, plate_d0 + 1, p[0], p[1]);
         dcyl(insert_lead_d, plate_d0 - insert_lead_h, plate_d0 + 1, p[0], p[1]);
     }
-    // ADXL dock: dovetail along X in the block top, captured M3 nut for the thumbscrew
-    adxl_dock_cut();
-}
-dt_d = (blk_d0 + plate_d0) / 2;                      // dovetail centre depth
-dt_wb = dt_w + 2 * dt_h / tan(dt_ang);               // width at the bottom (wider = dovetail)
-module dt2d(w, wb, h) polygon([[-wb / 2, 0], [wb / 2, 0], [w / 2, h], [-w / 2, h]]);
-module adxl_dock_cut() {
-    translate([blk_x0 - 1, -dt_d, blk_z1 - dt_h]) rotate([90, 0, 90])
-        linear_extrude(blk_x1 - blk_x0 + 2) dt2d(dt_w + 0.3, dt_wb + 0.3, dt_h + 0.01);
-    // thumbscrew: M3 down through the sled tongue into a square nut slid in from the front
-    translate([blk_x1 - 6, -dt_d, blk_z1 - dt_h - 8]) cylinder(d = 3.3, h = 9);
-    translate([blk_x1 - 6 - nut_w / 2 - 0.15, -plate_d0 - 1, blk_z1 - dt_h - 5]) cube([nut_w + 0.3, plate_d0 - dt_d + 1 + nut_w / 2, nut_t + 0.3]);
+    // ADXL carrier: 2 x M3 self-tap into the block top
+    for (x = sled_x) translate([x, -sled_d, blk_z1 - sled_pilot_l]) cylinder(d = sled_pilot, h = sled_pilot_l + 1, $fn = 24);
 }
 
-// ---------------------------------------------------------------- SLED (ADXL345 carrier, slides into the dock)
-module sled() {
-    L = blk_x1 - blk_x0;
+// ---------------------------------------------------------------- SLED (ADXL345 carrier, screws onto the block top)
+sled_d = (blk_d0 + plate_d0) / 2;                    // screw line, centre of the block's depth
+adxl_d0 = sled_d + 3.1 + 0.2 + adxl_lip + adxl_c;    // board's back edge, clear of the M3 heads
+adxl_d = adxl_d0 + adxl_w / 2;                       // board centre line
+adxl_x0 = (blk_x0 + blk_x1 - adxl_l) / 2;            // PCB left end
+adxl_m6_x = adxl_usb < 0 ? adxl_x0 + adxl_m6_usb : adxl_x0 + adxl_l - adxl_m6_usb;
+adxl_z = blk_z1 + sled_t;                            // PCB underside
+module sled() difference() {
+    // 1 mm short of the PCB at both ends, so the USB plug's body clears it
+    union() {
+        translate([adxl_x0 + 1, -(adxl_d0 + adxl_w + adxl_c + adxl_lip), blk_z1])
+            cube([adxl_l - 2, adxl_d0 + adxl_w + adxl_c + adxl_lip - blk_d0, sled_t]);
+        for (d = [adxl_d0 - adxl_c - adxl_lip, adxl_d0 + adxl_w + adxl_c])
+            translate([adxl_x0 + 1, -(d + adxl_lip), adxl_z - 0.01]) cube([adxl_l - 2, adxl_lip, adxl_lip_h + 0.01]);
+    }
+    for (x = sled_x) translate([x, -sled_d, blk_z1 - 1]) {
+        cylinder(d = 3.4, h = sled_t + 2);
+        translate([0, 0, 1 + sled_t - sled_cb]) cylinder(d = 6.2, h = sled_cb + 1);
+    }
+    translate([adxl_m6_x, -adxl_d, blk_z1 - 1]) cylinder(d = m6_pilot, h = sled_t + 2);
+    translate([adxl_m6_x, -adxl_d, adxl_z - 0.6]) cylinder(d1 = m6_pilot, d2 = 6.5, h = 0.61);
+}
+module adxl_ghost(plug = false) translate([adxl_x0, -(adxl_d + adxl_w / 2), adxl_z]) {
+    ux = adxl_usb < 0 ? -adxl_usb_out : adxl_l + adxl_usb_out - adxl_usb_l;
     difference() {
         union() {
-            translate([blk_x0, -dt_d, blk_z1 - dt_h]) rotate([90, 0, 90]) linear_extrude(L) dt2d(dt_w - 0.1, dt_wb - 0.1, dt_h);
-            // board plate, over the blower (forward of the block)
-            translate([blk_x0 + (L - adxl_l) / 2 - 2, -(blk_d0 + adxl_w + 4), blk_z1]) cube([adxl_l + 4, adxl_w + 4, sled_t]);
+            cube([adxl_l, adxl_w, adxl_t]);
+            // the port is 1 mm off centre in the STEP
+            translate([ux, (adxl_w - adxl_usb_w) / 2 + (adxl_usb < 0 ? 1 : -1), adxl_t]) cube([adxl_usb_l, adxl_usb_w, adxl_h - adxl_t]);
         }
-        translate([blk_x1 - 6, -dt_d, blk_z1 - dt_h - 1]) cylinder(d = 3.4, h = sled_t + dt_h + 2);
-        for (s = [-1, 1]) translate([blk_x0 + L / 2 + s * adxl_hole_pitch / 2, -(blk_d0 + 2 + adxl_w / 2), blk_z1 - 1])
-            cylinder(d = 2.6, h = sled_t + 2);   // board screws (M3 self-tap) - ASSUMED pitch
+        translate([adxl_m6_x - adxl_x0, adxl_w / 2, -1]) cylinder(d = 6.3, h = 4);
     }
+    translate([adxl_m6_x - adxl_x0, adxl_w / 2, adxl_t]) {
+        cylinder(d = wash_d, h = wash_t);
+        translate([0, 0, wash_t]) cylinder(d = 10, h = 6);
+    }
+    // USB-C plug body, 12.5 x 7 x 25 (typical, not measured)
+    if (plug) translate([adxl_usb < 0 ? ux - 25 : ux + adxl_usb_l, adxl_w / 2 - 6.25 + (adxl_usb < 0 ? 1 : -1), 3.35 - 3.5]) cube([25, 12.5, 7]);
 }
 
 // ---------------------------------------------------------------- SPOOL (constant-force spring drum)
@@ -388,7 +433,7 @@ module spool() difference() {
 // ---------------------------------------------------------------- ghosts
 module pulley80_ghost() {
     dcyl(pul_fl_d, pul_d0, pul_d0 + pul_fl_t, 0, pivot_z);
-    dcyl(2 * pul_pitch_r, pul_d0 + pul_fl_t, pul_d1 - pul_fl_t, 0, pivot_z);
+    dcyl(pul_teeth_od, pul_d0 + pul_fl_t, pul_d1 - pul_fl_t, 0, pivot_z);
     dcyl(pul_fl_d, pul_d1 - pul_fl_t, pul_d1, 0, pivot_z);
     dcyl(pul_hub_d, pul_d1, hub_d1, 0, pivot_z);
 }
@@ -450,6 +495,7 @@ module assembly() {
         color("DimGray") x1e_ghost();
         %blower_ghost();
         color("MediumPurple") sled();
+        color("SeaGreen") adxl_ghost();
         color("SlateGray") probe_ghost();
     }
     %plate_ghost();
@@ -458,14 +504,41 @@ module assembly() {
 if (part == "assembly") assembly();
 if (part == "bracket") rotate([-90, 0, 0]) translate([0, 0, -pivot_z]) bracket();      // back face down
 if (part == "cradle") translate([0, 0, -cradle_d0]) rotate([-90, 0, 0]) cradle();   // back face down
-if (part == "sled") rotate([180, 0, 0]) sled();
+if (part == "sled") translate([0, 0, -blk_z1]) sled();   // flat side down
 if (part == "spool") spool();
 // check: intersection of the turning parts with the fixed parts at angle B (empty = clear)
 if (part == "check") intersection() {
     union() { bracket(); pulley80_ghost(); switch_ghost(button = false); cord_ghost(); }   // the lug pressing the button is meant
-    turning() { cradle(); x1e_ghost(); blower_ghost(); sled(); probe_ghost(); dock_ghost(); }
+    turning() { cradle(); x1e_ghost(); blower_ghost(); sled(); adxl_ghost(plug = true); probe_ghost(); dock_ghost(); }
 }
 // probe + dock against the cradle (they turn together, so B = 0 is enough)
 // the lug must reach the button at the trip (non-empty = good)
 if (part == "check_button") intersection() { switch_ghost(); turning() cradle(); }
 if (part == "check_probe") intersection() { cradle(); union() { probe_ghost(); dock_ghost(); } }
+// carrier + board against everything they ride with (they turn together, so B = 0 is enough; must be empty)
+if (part == "check_sled") intersection() {
+    union() { translate([0, 0, 0.02]) sled(); adxl_ghost(plug = true); }
+    union() { cradle(); x1e_ghost(); blower_ghost(); probe_ghost(); translate([0, -noz_d, holder_z1]) cylinder(d = 14, h = 20); }
+}
+if (part == "check_board") intersection() { sled(); translate([0, 0, 0.02]) adxl_ghost(plug = true); }
+// screws (o = where in the slot travel): head on its seat + key straight out the front, vs bracket, pulley and
+// belt. Must be empty. The switch, carrier and blower come off / tilt away for this.
+module screw_path(o, grow = 0) {
+    for (p = used_holes) translate([0, 0, o]) {
+        dcyl(5.5 + grow, bracket_t - head_cb + 0.01, bracket_t - head_cb + 3, p[0], p[1], 32);
+        dcyl(3 + grow, bracket_t - head_cb + 1, arm_d1 + 30, p[0], p[1], 32);
+    }
+    for (p = bump_holes) translate([0, 0, o]) {
+        dcyl(5.7 + grow, bracket_t - bump_cb + 0.01, bracket_t - bump_cb + 1.65, p[0], p[1], 32);
+        dcyl(2.31 + grow, bracket_t - bump_cb + 1, arm_d1 + 30, p[0], p[1], 32);   // 2 mm hex key, across corners
+    }
+}
+if (part == "check_screws") for (o = [-slot_travel / 2, 0, slot_travel / 2]) intersection() {
+    union() { bracket(); pulley80_ghost(); belt_ghost(); }
+    screw_path(o);
+}
+// the bump screws themselves going in from the front, slots at the middle (head 5.7 all the way)
+if (part == "check_screws") intersection() {
+    union() { bracket(); pulley80_ghost(); belt_ghost(); }
+    for (p = bump_holes) dcyl(5.7, bracket_t - bump_cb + 0.01, arm_d1 + 30, p[0], p[1], 32);
+}

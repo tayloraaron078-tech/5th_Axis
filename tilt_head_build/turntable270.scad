@@ -17,7 +17,7 @@
 // Coordinates: origin = table axis at the frame's underside (= top of the springs), Z up, +Y = back
 // (motor behind the table, as before), X = the printer's X.
 //
-// GUESSES - measure when the parts arrive (marked MEASURE): 80T pulley. Flange coupling + springs: real, 2026-12-18.
+// Real parts: flange coupling + springs 2026-12-18, 80T pulley 2026-12-19 (owner's STEP files).
 // The rod is 8 x 100 as ordered: this stack needs it CUT (see the echo) or the deck sits higher.
 
 part = "assembly";   // [assembly, frame, collar, washer, flag, drill, section, check, check_drill]
@@ -45,14 +45,15 @@ belt_rec_h = belt_head_h + 1;   // 4.5 deep: clears the heads even with the fram
 /* [Motor and belt] (same motor, belt and 4:1 as turntable.scad) */
 motor_len = 39.4; motor_s = 42.3; motor_hole = 31 / 2; motor_boss_d = 22;
 motor_clear = 0.6;   // motor back cap above the frame underside
-pulley_tc = 12;      // 20T tooth centre above the motor face (measured 12-12; movable +6/-4)
+pulley_tc = 13;      // 20T tooth centre above the motor face: SLIDE IT UP 1 (measured 12 on 12-12; movable +6/-4).
+                     // The real 80T flanges add 1 mm each side of the belt, so its belt plane sits 1 higher.
 loop_t = 130; big_t = 80; small_t = 20;
 slot_back = 2; slot_fwd = 8;   // motor travel toward / away from the table (prototype lesson 12-13)
 
-/* [80T pulley - MEASURE] (typical metal 80T GT2, 8 mm bore, hub below the teeth) */
-pul_od = 52;         // over the flanges
-pul_teeth_h = 9;     // teeth + both flanges, centred on the belt plane
-pul_hub_d = 28;      // hub diameter
+/* [80T pulley] (real part, from the owner's parts.STEP 2026-12-19; 8 mm bore, hub below the teeth, 18 overall) */
+pul_od = 55;         // over the flanges
+pul_teeth_h = 11;    // teeth 7 + 2 flanges x 2, centred on the belt plane
+pul_hub_d = 30;      // hub diameter
 pul_hub_h = 7;       // hub height below the lower flange
 
 /* [Flange coupling] (real part, from the owner's flange.STEP 2026-12-18) */
@@ -62,7 +63,7 @@ cpl_bore = 8.04;
 cpl_bc = 24.1; cpl_bolt_d = 3.8;   // 4 holes at 90 deg
 cpl_ss_d = 3.1; cpl_ss_z = 8.04;   // 2 opposed set screw holes: distance from the flange (deck) face;
                                    // on a line 45 deg from the bolt holes
-cpl_gap = 6;         // 80T pulley top -> hub end. The coupling clamps anywhere on the rod, so this holds the
+cpl_gap = 4;         // 80T pulley top -> hub end. The coupling clamps anywhere on the rod, so this holds the
                      // deck at Z 75.5 (the frame's switch post is built for that height). 1 is the minimum.
 
 /* [Bearings] 608-2RS */
