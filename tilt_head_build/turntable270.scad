@@ -19,8 +19,15 @@
 //
 // Real parts: flange coupling + springs 2026-12-18, 80T pulley 2026-12-19 (owner's STEP files).
 // The rod is 8 x 100 as ordered: this stack needs it CUT (see the echo) or the deck sits higher.
+//
+// PRINTED DECK (owner 2026-12-21): tapped 3 mm aluminium could not hold threads, so the deck is now a printed
+// 270 disc with a 3 mm recess on top for the 254 x 3 aluminium disc (glued in, stiffens the print), then the
+// magnet sheet + PEI over both. Coupling and flag bolt on with M3 x 10 countersunk screws from the top (heads
+// flush in the recess floor, under the aluminium) and nuts underneath: no plastic or aluminium threads.
+// A 1 mm pocket on the underside centres the deck on the coupling flange; the flag keys into a socket.
+// Before this: turntable270_before_printed_deck.scad.
 
-part = "assembly";   // [assembly, frame, collar, washer, flag, drill, section, check, check_drill]
+part = "assembly";   // [assembly, frame, collar, washer, flag, deck, section, check, check_deck, drill, check_drill]
 
 /* [Carriage and springs] */
 hole_dx = 251.2; hole_dy = 239.9;   // corner hole centres (owner 12-14, revised from 249.2 x 242.9; template check pending)
@@ -78,7 +85,14 @@ collar_h = 8; collar_d = 19;
 /* [Deck] */
 deck_d = 270; disc_t = 3;        // bought aluminium disc (owner 12-18)
 mag_t = 1.5; sheet_t = 0.8;      // magnet sheet + PEI spring steel sheet on top (owner 12-18)
-deck_t = disc_t + mag_t + sheet_t;   // whole stack, 5.3
+disc_d = 254;                    // the aluminium disc in the recess (owner 12-21: the 254 scrap disc)
+pd_floor = 5;        // printed deck: plastic under the recess (incl. the 1 mm coupling pocket)
+pd_pocket = 1;       // underside pocket for the coupling flange (centres the deck)
+pd_rec_c = 5;         // radial gap, aluminium disc to recess wall: 264 recess, the disc is out of round (owner 12-22); 3 mm rim left
+csk_d = 7; csk_extra = 0.2;   // M3 countersunk head (ISO 10642 dk 6.72) seat, sunk 0.2 below the recess floor
+sock_d = 1.5; sock_c = 0.2;   // flag socket depth in the deck underside, clearance all round
+nut_af = 5.5; nut_h = 2.4;    // M3 nut
+deck_t = pd_floor - pd_pocket + disc_t + mag_t + sheet_t;   // flange face -> PEI top, 9.3
 
 /* [Homing] C home = a cam flag under the deck edge passing the spare button switch (C + NC, as Z and
    tilt) on a post at the front (-Y) of the frame. The flag's base face misses the button by sw_gap; only
@@ -89,7 +103,7 @@ flag_depth = 8;      // radial thickness of the flag body (inward from flag_r)
 flag_h = 13;         // hangs this far below the deck underside
 flag_lift = 1.2; sw_gap = 0.4;   // bump presses the button 0.8 (switch slots give +-2 to set it)
 flag_steep = 4; flag_ramp = 20; flag_pad = 10;   // arc mm: steep face, ramp back, plain flag each end
-flag_tab_t = 4;      // mounting tab against the deck: 2 x M3 x 6 into tapped holes in the disc (4 tab + 2 of the 3 mm disc)
+flag_tab_t = 4;      // mounting tab under the deck (+ sock_d up into the socket): 2 x M3 x 10 countersunk from the top, nuts in hex traps
 sw_l = 19.85; sw_h = 10.5; sw_t = 6.4; btn_up = 4.0; btn_dn = 3.0;   // same switch as turntable.scad
 hole_pitch_sw = 9.5; hole_e_sw = 2.85; btn_off = 2.2; m2_tap = 1.8;
 
@@ -128,7 +142,9 @@ brg2_z1 = pul_z0 - washer_t;  brg2_z0 = brg2_z1 - brg_w;   // upper bearing
 brg1_z0 = brg2_z0 - brg_sp;   brg1_z1 = brg1_z0 + brg_w;   // lower bearing
 collar_z1 = brg1_z0 - washer_t / 2;  collar_z0 = collar_z1 - collar_h;
 cpl_z0 = pul_z1 + cpl_gap;
-deck_z0 = cpl_z0 + cpl_len;  deck_z1 = deck_z0 + deck_t;
+deck_z0 = cpl_z0 + cpl_len;  deck_z1 = deck_z0 + deck_t;   // deck_z0 = coupling flange face
+pd_zb = deck_z0 - pd_pocket;                               // printed deck underside
+pd_zt = pd_zb + pd_floor + disc_t;                         // printed deck top = aluminium top
 rod_z0 = collar_z0;  rod_z1 = deck_z0 - 1;
 rod_len = rod_z1 - rod_z0;
 hous_r = brg_od / 2 + hous_wall;
@@ -273,23 +289,35 @@ module flag2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad, n = 120)
         [for (i = [n : -1 : 0]) let(a = a0 + (a1 - a0) * i / n) (flag_r - flag_depth) * [cos(a - 90), sin(a - 90)]]));
 flag_hole_r = flag_r - flag_depth - 7;           // the flag's 2 screw holes (flag and drill template)
 flag_hole_a = let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) [a0 + 0.35 * (a1 - a0), a1 - 0.2 * (a1 - a0)];
+module tab2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) hull() for (a = [a0, a1])
+    for (r = [flag_r - flag_depth - 12, flag_r - flag_depth + 1]) rotate(a - 90) translate([r, 0]) circle(d = 8);
+flag_holes = [for (a = flag_hole_a) flag_hole_r * [cos(a - 90), sin(a - 90)]];
 module flag_at_deck() difference() {   // in table coordinates (steep face at -Y = the switch, angle 0)
     union() {
-        translate([0, 0, flag_z0]) linear_extrude(flag_h) flag2d();
-        translate([0, 0, deck_z0 - flag_tab_t]) linear_extrude(flag_tab_t)   // tab, inward
-            let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) hull() for (a = [a0, a1])
-                for (r = [flag_r - flag_depth - 12, flag_r - flag_depth + 1]) rotate(a - 90) translate([r, 0]) circle(d = 8);
+        translate([0, 0, flag_z0]) linear_extrude(pd_zb - flag_z0 - 0.1) flag2d();       // cam, up to 0.1 under the deck (the tab carries it)
+        translate([0, 0, pd_zb - flag_tab_t]) linear_extrude(flag_tab_t + sock_d) tab2d();   // tab, up into the socket
     }
-    for (a = flag_hole_a)
-        rotate(a - 90) translate([flag_hole_r, 0, deck_z0 - flag_tab_t - 1]) {
-            cylinder(d = 3.4, h = flag_tab_t + 2);
-            translate([0, 0, -flag_h]) cylinder(d = 6.5, h = flag_h + 1);   // screw head access from below
-        }
+    for (p = flag_holes) translate([p[0], p[1], pd_zb - flag_tab_t - flag_h]) {
+        cylinder(d = 3.4, h = flag_h + flag_tab_t + sock_d + 1);
+        cylinder(d = nut_af / cos(30) + 0.3, h = flag_h + nut_h + 0.3, $fn = 6);   // nut trap, open below
+    }
+}
+module m3_csk(p, z_top, len) translate([p[0], p[1], 0]) {   // countersunk M3 clearance, head seat at z_top
+    translate([0, 0, z_top - len]) cylinder(d = 3.4, h = len + 1);
+    translate([0, 0, z_top - csk_extra - (csk_d - 3.4) / 2]) cylinder(d1 = 3.4, d2 = csk_d, h = (csk_d - 3.4) / 2);
+    translate([0, 0, z_top - csk_extra]) cylinder(d = csk_d, h = csk_extra + disc_t + 1);
+}
+module printed_deck() difference() {   // table coordinates; prints as it sits (underside on the bed)
+    translate([0, 0, pd_zb]) cylinder(d = deck_d, h = pd_floor + disc_t, $fn = 360);
+    translate([0, 0, pd_zb + pd_floor]) cylinder(d = disc_d + 2 * pd_rec_c, h = disc_t + 1, $fn = 360);   // recess
+    translate([0, 0, pd_zb - 1]) cylinder(d = cpl_fl_d + 0.3, h = pd_pocket + 1);                     // flange pocket
+    translate([0, 0, pd_zb - 1]) linear_extrude(sock_d + 1) offset(delta = sock_c) tab2d();            // flag socket
+    for (p = concat(cpl_holes, flag_holes)) m3_csk(p, pd_zb + pd_floor, 20);
 }
 // drill template, z = 0 on the disc face, lips down. Same hole numbers as the coupling and the flag.
 dt_a = (flag_hole_a[0] + flag_hole_a[1]) / 2 - 90;   // the flag arm's direction
-dt_holes = concat([for (i = [0 : 3]) cpl_bc / 2 * [cos(dt_a + 45 + 90 * i), sin(dt_a + 45 + 90 * i)]],
-                  [for (a = flag_hole_a) flag_hole_r * [cos(a - 90), sin(a - 90)]]);
+cpl_holes = [for (i = [0 : 3]) cpl_bc / 2 * [cos(dt_a + 45 + 90 * i), sin(dt_a + 45 + 90 * i)]];
+dt_holes = concat(cpl_holes, [for (a = flag_hole_a) flag_hole_r * [cos(a - 90), sin(a - 90)]]);
 module drill_template() difference() {
     union() {
         linear_extrude(dt_t) intersection() {
@@ -325,8 +353,9 @@ module rotating() {   // everything that turns, as a solid envelope (+gap) for t
     translate([0, 0, pul_z0 + pul_hub_h]) cylinder(d = pul_od, h = pul_teeth_h);
     translate([0, 0, cpl_z0]) cylinder(d = cpl_hub_d, h = cpl_len - cpl_fl_t);
     translate([0, 0, deck_z0 - cpl_fl_t]) cylinder(d = cpl_fl_d, h = cpl_fl_t);
-    translate([0, 0, deck_z0]) cylinder(d = deck_d, h = deck_t);
+    translate([0, 0, pd_zb]) cylinder(d = deck_d, h = deck_z1 - pd_zb);   // printed deck + aluminium + magnet + PEI
     flag_at_deck();
+    for (p = cpl_holes) translate([p[0], p[1], deck_z0 - cpl_fl_t - nut_h]) cylinder(d = nut_af / cos(30), h = nut_h, $fn = 6);   // nuts
 }
 module flag_swept() rotate_extrude($fn = 180) translate([flag_r - flag_depth - 16, flag_z0])
     square([flag_depth + 16 + flag_lift, flag_h]);   // everything the flag/tab can occupy at any angle
@@ -340,7 +369,17 @@ module motor_ghost(dy = 0) {
 if (part == "frame") frame();
 else if (part == "collar") collar();
 else if (part == "washer") washer();
-else if (part == "flag") translate([0, 0, deck_z0]) rotate([180, 0, 0]) flag_at_deck();   // print tab-down
+else if (part == "flag") translate([0, 0, pd_zb + sock_d]) rotate([180, 0, 0]) flag_at_deck();   // print tab-down
+else if (part == "deck") translate([0, 0, -pd_zb]) printed_deck();   // print as it sits, underside on the bed
+else if (part == "check_deck") {   // must render EMPTY: flag vs deck, screws vs the aluminium, nuts vs the coupling hub
+    intersection() { printed_deck(); flag_at_deck(); }
+    for (p = concat(cpl_holes, flag_holes)) intersection() {   // screw head top must sit at/below the recess floor
+        translate([0, 0, pd_zb + pd_floor]) cylinder(d = disc_d, h = disc_t);
+        translate([p[0], p[1], pd_zb + pd_floor - csk_extra - 1.86]) cylinder(d = 6.72, h = 1.86);
+    }
+    intersection() { translate([0, 0, cpl_z0]) cylinder(d = cpl_hub_d, h = cpl_len);
+        for (p = cpl_holes) translate([p[0], p[1], deck_z0 - cpl_fl_t - nut_h]) cylinder(d = nut_af / cos(30), h = nut_h, $fn = 6); }
+}
 else if (part == "drill") translate([0, 0, dt_t]) rotate([180, 0, 0]) drill_template();   // print lips up
 else if (part == "check_drill") {   // must render EMPTY: template vs disc, and M3 screws at the holes vs the flag
     intersection() { drill_template(); translate([0, 0, -disc_t - 0.01]) cylinder(d = deck_d, h = disc_t, $fn = 360); }
@@ -367,4 +406,5 @@ else {
     color("red") translate([btn_off - sw_l / 2, sw_y - sw_h, sw_z0]) cube([sw_l, sw_h, sw_t]);
     color("red") translate([-1, sw_y, sw_z0 + sw_t / 2 - 1]) cube([2, btn_up, 2]);
     color("black") translate([0, 0, deck_z1]) cylinder(d = deck_d, h = 0.1);
+    color("steelblue") printed_deck();
 }

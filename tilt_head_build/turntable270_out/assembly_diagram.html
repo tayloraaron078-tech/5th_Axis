@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turntable assembly</title>
+<meta name="claude:search" content="Exploded assembly diagram for a 270 mm rotary table: deck, flange coupling, 80T pulley, thrust washer, two 608 bearings in a printed housing and a clamp collar on an 8 mm rod. Shows the stacking order with callouts, a close-up of where the thin washer sits, build steps and check heights. A technical plate in the style of a service manual.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8eaee);--mute:light-dark(#5b6170,#9aa1ae);--red:light-dark(#c1121f,#ff5a5f);--blue:light-dark(#0b4f8a,#6fb0ec);--metal:light-dark(#c9ced6,#59616d);--metal2:light-dark(#e6e9ee,#7b8491);--dark:light-dark(#2b2f36,#1c1f24);--print:light-dark(#d7e5f3,#1d3550);--line:light-dark(#10131a,#cfd4dc)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:600;margin:0 0 10px;border-top:4px solid var(--ink);padding-top:14px}
+h2{font-size:24px;line-height:1.15;font-weight:600;margin:40px 0 10px;border-top:2px solid var(--ink);padding-top:10px}
+p{max-width:70ch;margin:0 0 12px}
+.lead{font-size:18px}
+.lead b,.red{color:var(--red)}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:Literata,Georgia,serif;fill:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+ol{padding-left:1.4em;margin:0}
+ol li{margin:0 0 12px;max-width:70ch}
+ol li b{font-weight:600}
+.rows{display:grid;gap:6px;max-width:640px}
+.row{display:grid;grid-template-columns:9em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:15px}
+.track{position:relative;height:14px;background:light-dark(#eef0f3,#1b2029)}
+.bar{position:absolute;top:0;bottom:0;background:var(--blue)}
+.row.w .bar{background:var(--red)}
+.row span:last-child{font-variant-numeric:tabular-nums;color:var(--mute)}
+.note{font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Turntable assembly: the washer goes between the upper bearing and the 80T pulley</h1>
+<p class="lead">It is a 1 mm thrust washer, <b>8 bore × 11.5 OD</b> (the printed <code>washer.stl</code>, or an 8 × 12 × 1 shim). It sits on the upper bearing's <b>inner race only</b>, and the pulley hub rests on it. All the deck's weight goes down through it, so the turning parts never rub the bearing seals or the housing.</p>
+
+<div class="grid">
+<figure style="margin:0">
+<svg viewBox="0 0 960 640" role="img" aria-label="Exploded section of the turntable stack, top to bottom: deck, screws, flange coupling, 80T pulley, washer, upper bearing, frame housing, lower bearing, clamp collar; the rod is drawn on the left">
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--print)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--blue)" stroke-width="1.2"/></pattern>
+<marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker>
+</defs>
+<g stroke="var(--line)" stroke-width="1">
+<!-- centreline -->
+<line x1="300" y1="25" x2="300" y2="625" stroke="var(--mute)" stroke-dasharray="14 4 3 4"/>
+<!-- 1 deck -->
+<rect x="15" y="39" width="570" height="2.5" fill="#b8862f" stroke="none"/>
+<rect x="15" y="41.5" width="570" height="4.5" fill="var(--dark)" stroke="none"/>
+<rect x="15" y="46" width="570" height="24" fill="var(--print)" stroke="var(--blue)"/>
+<rect x="39" y="46" width="522" height="9" fill="var(--metal)"/>
+<rect x="252" y="67" width="96" height="3" fill="var(--bg)" stroke="var(--blue)"/>
+<path d="M15 39l8 8-8 8 8 8-8 7M585 39l-8 8 8 8-8 8 8 7" fill="none" stroke="var(--mute)"/>
+<line x1="264" y1="55" x2="264" y2="67"/><line x1="336" y1="55" x2="336" y2="67"/>
+<!-- 2 screws -->
+<g fill="var(--metal2)"><path d="M255 6h18l-5 5h-8z"/><rect x="260" y="11" width="8" height="21"/><path d="M327 6h18l-5 5h-8z"/><rect x="332" y="11" width="8" height="21"/>
+<rect x="255" y="164" width="18" height="7"/><rect x="327" y="164" width="18" height="7"/></g>
+<!-- 3 coupling -->
+<rect x="252" y="118" width="96" height="9" fill="var(--metal)"/>
+<rect x="276" y="127" width="48" height="30" fill="var(--metal)"/>
+<line x1="288" y1="118" x2="288" y2="157" stroke-dasharray="3 3"/><line x1="312" y1="118" x2="312" y2="157" stroke-dasharray="3 3"/>
+<circle cx="276" cy="142" r="3.5" fill="var(--bg)"/><circle cx="324" cy="142" r="3.5" fill="var(--bg)"/>
+<!-- gap -->
+<line x1="372" y1="157" x2="372" y2="190" stroke="var(--mute)" marker-start="url(#ar)" marker-end="url(#ar)"/>
+<text x="380" y="178" font-size="14" stroke="none">4 mm</text>
+<!-- 4 pulley -->
+<rect x="217.5" y="190" width="165" height="6" fill="var(--metal)"/>
+<rect x="224.4" y="196" width="151.2" height="21" fill="var(--metal2)"/>
+<rect x="217.5" y="217" width="165" height="6" fill="var(--metal)"/>
+<rect x="255" y="223" width="90" height="21" fill="var(--metal)"/>
+<rect x="219" y="197" width="6" height="19" fill="var(--dark)" stroke="none"/><rect x="375" y="197" width="6" height="19" fill="var(--dark)" stroke="none"/>
+<line x1="288" y1="190" x2="288" y2="244" stroke-dasharray="3 3"/><line x1="312" y1="190" x2="312" y2="244" stroke-dasharray="3 3"/>
+<!-- 5 washer -->
+<rect x="282.75" y="279" width="34.5" height="5" fill="var(--red)" stroke="var(--red)"/>
+<rect x="232" y="262" width="136" height="38" fill="none" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 4" rx="4"/>
+<!-- 6 upper bearing -->
+<g transform="translate(0,318)"><rect x="267" y="0" width="66" height="21" fill="var(--dark)"/><rect x="267" y="0" width="7" height="21" fill="var(--metal)"/><rect x="326" y="0" width="7" height="21" fill="var(--metal)"/><rect x="282" y="0" width="36" height="21" fill="var(--metal2)"/><line x1="288" y1="0" x2="288" y2="21" stroke-dasharray="3 3"/><line x1="312" y1="0" x2="312" y2="21" stroke-dasharray="3 3"/></g>
+<!-- 7 frame housing (section) -->
+<g fill="url(#hatch)" stroke="var(--blue)">
+<path d="M150 491H252V370H267V394H276V445H267V491H333V445H324V394H333V370H348V491H450V509H150Z"/>
+</g>
+<rect x="267" y="467" width="66" height="24" fill="var(--bg)" stroke="var(--blue)" stroke-dasharray="4 3"/>
+<text x="300" y="483" font-size="11" text-anchor="middle" stroke="none" fill="var(--blue)">window</text>
+<path d="M150 485l-8 6 8 6 -8 6 8 6M450 485l8 6-8 6 8 6-8 6" fill="none" stroke="var(--mute)"/>
+<!-- 8 lower bearing -->
+<g transform="translate(0,536)"><rect x="267" y="0" width="66" height="21" fill="var(--dark)"/><rect x="267" y="0" width="7" height="21" fill="var(--metal)"/><rect x="326" y="0" width="7" height="21" fill="var(--metal)"/><rect x="282" y="0" width="36" height="21" fill="var(--metal2)"/><line x1="288" y1="0" x2="288" y2="21" stroke-dasharray="3 3"/><line x1="312" y1="0" x2="312" y2="21" stroke-dasharray="3 3"/></g>
+<!-- 9 collar -->
+<rect x="282.75" y="585" width="34.5" height="4" fill="var(--print)" stroke="var(--blue)"/>
+<rect x="271.5" y="589" width="57" height="22" fill="var(--print)" stroke="var(--blue)"/>
+<rect x="297.75" y="589" width="4.5" height="22" fill="var(--bg)" stroke="none"/>
+<rect x="320" y="596" width="26" height="6" fill="var(--metal2)"/>
+<line x1="288" y1="585" x2="288" y2="611" stroke-dasharray="3 3"/><line x1="312" y1="585" x2="312" y2="611" stroke-dasharray="3 3"/>
+<!-- motion arrows -->
+<g stroke="var(--mute)" marker-end="url(#ar)"><line x1="420" y1="300" x2="420" y2="262"/><line x1="420" y1="528" x2="420" y2="560"/><line x1="200" y1="575" x2="200" y2="540"/></g>
+<!-- rod -->
+<rect x="56" y="300" width="24" height="223.5" fill="var(--metal)"/>
+<rect x="56" y="315" width="3" height="18" fill="var(--dark)" stroke="none"/><rect x="77" y="315" width="3" height="18" fill="var(--dark)" stroke="none"/>
+<g stroke="var(--mute)"><line x1="82" y1="300" x2="96" y2="300"/><line x1="82" y1="324" x2="96" y2="324"/><line x1="82" y1="348" x2="96" y2="348"/><line x1="82" y1="518" x2="96" y2="518"/></g>
+</g>
+<g font-size="13" stroke="none">
+<text x="56" y="290" font-weight="600" font-size="15">Rod, 74.5 long</text>
+<text x="100" y="304">top: 1 below deck</text>
+<text x="100" y="328">2 flats, 7 down</text>
+<text x="100" y="352">pulley top, 16 down</text>
+<text x="100" y="522">collar zone</text>
+</g>
+<!-- callouts -->
+<g stroke="var(--mute)" fill="none">
+<polyline points="585,48 610,48"/><polyline points="345,12 610,12"/><polyline points="345,168 360,168"/><polyline points="348,122 610,122"/><polyline points="383,210 610,210"/>
+<polyline points="368,268 610,268" stroke="var(--red)"/><polyline points="333,334 610,334"/><polyline points="450,430 610,430"/><polyline points="333,546 610,546"/><polyline points="346,600 610,600"/>
+</g>
+<g font-size="14" stroke="none">
+<text x="616" y="50"><tspan font-weight="600">1 Printed deck</tspan>, 254 × 3 aluminium</text><text x="616" y="67">glued in its top recess; magnet + PEI over</text>
+<text x="616" y="10"><tspan font-weight="600">2</tspan> 4 × M3 × 10 countersunk, down from</text><text x="616" y="26">the top; nuts under the flange</text>
+<text x="616" y="118"><tspan font-weight="600">3 Flange coupling</tspan>, flange UP, in the</text><text x="616" y="135">deck's 1 mm pocket; set screws on the flats</text>
+<text x="616" y="207"><tspan font-weight="600">4 80T pulley</tspan>, hub DOWN</text><text x="616" y="224">belt on the teeth</text>
+<text x="616" y="268" fill="var(--red)" font-weight="600" font-size="16">5 WASHER 8 × 11.5 × 1</text><text x="616" y="286" fill="var(--red)">on the upper bearing's inner race,</text><text x="616" y="303" fill="var(--red)">under the pulley hub</text>
+<text x="616" y="339"><tspan font-weight="600">6 Upper 608-2RS</tspan>, pressed in from the top</text>
+<text x="616" y="427"><tspan font-weight="600">7 Frame housing</tspan> (printed)</text><text x="616" y="444">both bearings butt the centre lip</text>
+<text x="616" y="551"><tspan font-weight="600">8 Lower 608-2RS</tspan>, pressed in from below</text>
+<text x="616" y="597"><tspan font-weight="600">9 Clamp collar</tspan>, small boss UP</text><text x="616" y="614">M3 × 10 + nut, through the window</text>
+</g>
+</svg>
+<figcaption class="note">Exploded section through the table axis, 3 px per mm (deck cut short). Grey = bought metal, hatched/blue = printed, black = bearing seals and belt.</figcaption>
+</figure>
+
+<div>
+<h2 style="margin-top:0">Close-up: why the washer is so small</h2>
+<svg viewBox="0 0 560 290" role="img" aria-label="Close-up section: the pulley hub rests on the washer, the washer touches only the bearing's inner race, clear of the seal and outer race">
+<g stroke="var(--line)">
+<rect x="130" y="30" width="300" height="70" fill="var(--metal)"/>
+<rect x="222.5" y="100" width="115" height="10" fill="var(--red)" stroke="var(--red)"/>
+<rect x="170" y="110" width="220" height="110" fill="var(--dark)"/>
+<rect x="170" y="110" width="30" height="110" fill="var(--metal)"/><rect x="360" y="110" width="30" height="110" fill="var(--metal)"/>
+<rect x="220" y="110" width="120" height="110" fill="var(--metal2)"/>
+<rect x="120" y="110" width="50" height="110" fill="url(#hatch)" stroke="var(--blue)"/><rect x="390" y="110" width="50" height="110" fill="url(#hatch)" stroke="var(--blue)"/>
+<rect x="240" y="18" width="80" height="202" fill="var(--metal)" stroke-dasharray="4 3"/>
+<line x1="280" y1="10" x2="280" y2="230" stroke="var(--mute)" stroke-dasharray="14 4 3 4"/>
+</g>
+<g stroke="var(--mute)"><line x1="337" y1="104" x2="446" y2="104" stroke="var(--red)"/><line x1="185" y1="220" x2="185" y2="238"/><line x1="210" y1="220" x2="210" y2="258"/><line x1="332" y1="220" x2="332" y2="238"/><line x1="440" y1="165" x2="446" y2="165"/><line x1="124" y1="60" x2="130" y2="60"/></g>
+<g font-size="14">
+<text x="8" y="56">pulley hub</text><text x="8" y="73">d30</text>
+<text x="452" y="100" fill="var(--red)" font-weight="600">washer</text><text x="452" y="117" fill="var(--red)">d11.5 × 1</text>
+<text x="452" y="162">housing</text><text x="452" y="179">(printed)</text>
+<text x="326" y="14">rod d8</text>
+<text x="80" y="252">outer race (still)</text>
+<text x="160" y="274">seal</text>
+<text x="318" y="252">inner race d12 (turns)</text>
+</g>
+</svg>
+<p>The washer is smaller than the inner race (12 mm), so it only presses on the part of the bearing that turns with the rod. <span class="red">Do not use an ordinary M8 washer (16 mm OD):</span> it reaches the seal and outer race and will drag. Without any washer the pulley hub sits hard on the seal.</p>
+<p>The collar's raised 11.5 mm boss does the same job from underneath on the lower bearing, so it needs no washer of its own.</p>
+</div>
+</div>
+
+<h2>Build order</h2>
+<div class="grid">
+<ol>
+<li><b>Rod.</b> Cut to 74.5 mm. Grind 2 opposite flats 7 mm down from the top end, for the coupling's set screws.</li>
+<li><b>Bearings into the frame.</b> Upper 608 from the top, lower 608 from the bottom, each pushed until its outer race hits the centre lip.</li>
+<li><b>Washer.</b> Lay it on the upper bearing's inner race.</li>
+<li><b>Pulley.</b> Hub down, sitting on the washer, with the belt already looped over its teeth and the motor's 20T.</li>
+<li><b>Rod in.</b> Drop it from the top through the pulley, washer and both bearings until 16 mm stands above the pulley's top flange.</li>
+<li><b>Collar.</b> Up onto the rod from below, boss up, against the lower bearing's inner race. Bottom of collar = bottom of rod.</li>
+<li><b>Take out the play.</b> Press the pulley down on the washer and tighten its set screws. Then push the collar up snug (no up-down play, still spins freely) and tighten the M3 × 10 through the side window.</li>
+<li><b>Deck unit, on the bench.</b> Printed deck upside down. Flag into its socket (it only fits one way), coupling flange into the centre pocket. 6 × M3 × 10 countersunk go down through the recess floor: 4 get nuts under the flange, 2 get nuts in the flag's hex traps. Check every head sits below the recess floor, then glue the 254 aluminium disc into the 264 recess, centred by eye with an even gap (about 5 mm) all round, then the magnet sheet and PEI on top. The screws are buried after this, so the deck, flag and coupling stay one unit.</li>
+<li><b>Deck on.</b> Slide the coupling onto the rod: hub end 4 mm above the pulley, rod top 1 mm below the flange face. Set screws onto the flats; reach them from the side, under the deck.</li>
+<li><b>Belt.</b> Slide the motor back in its slots until the belt is tight, then tighten the motor screws.</li>
+</ol>
+<div>
+<h2 style="margin-top:0">Check heights</h2>
+<p class="note">Millimetres above the frame underside, from <code>turntable270.scad</code></p>
+<div class="rows" id="rows"></div>
+</div>
+</div>
+</main>
+<script>
+{
+const parts=[["Collar",5.9,13.9],["Lower bearing",14.4,21.4],["Upper bearing",38.4,45.4],["Washer",45.4,46.4,1],["80T pulley",46.4,64.4],["Coupling",68.4,81.4],["Deck (printed)",80.4,88.4],["Magnet + PEI",88.4,90.7]];
+const max=92;
+document.getElementById('rows').innerHTML=parts.map(([n,a,b,w])=>`<div class="row${w?' w':''}"><span>${n}</span><div class="track"><div class="bar" style="left:${a/max*100}%;width:${Math.max((b-a)/max*100,1)}%"></div></div><span>${a} – ${b}</span></div>`).join('');
+}
+</script>
+</body>
+</html>
