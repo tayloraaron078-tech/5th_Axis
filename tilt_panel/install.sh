@@ -33,7 +33,7 @@ say()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-for f in klipper/tilt_panel.cfg web/index.html web/tilt_logic.js web/tilt_panel.js \
+for f in klipper/tilt_panel.cfg web/index.html web/view.html web/tilt_logic.js web/tilt_panel.js \
          web/tilt_panel.css nginx/tilt_panel.conf.in; do
   [ -f "$PANEL_DIR/$f" ] || die "missing $PANEL_DIR/$f"
 done
@@ -96,7 +96,7 @@ if [ "$DO_NGINX" = 1 ]; then
 
     if $NGINX_TEST; then
       $NGINX_RELOAD
-      say "nginx reloaded: panel at http://<printer>/tilt/"
+      say "nginx reloaded: panel at http://<printer>/tilt/, big view at http://<printer>/tilt/view.html"
       nginx_done=1
     else
       warn "nginx -t failed: putting everything back"

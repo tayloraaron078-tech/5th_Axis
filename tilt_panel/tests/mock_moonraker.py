@@ -7,7 +7,8 @@ G-code/macro code, simulated motion in real time).
 Serves ../web at /tilt/ (like the nginx location) and Moonraker's websocket
 JSON-RPC at /websocket:
   server.connection.identify, server.info, printer.objects.subscribe,
-  printer.objects.query, printer.gcode.script
+  printer.objects.query, printer.objects.list, printer.gcode.script,
+  printer.emergency_stop, server.webcams.list (two still test pictures)
   notify_status_update (every 250 ms, changed fields only), notify_gcode_response,
   notify_klippy_ready / notify_klippy_disconnected
 Extra mock-only G-code (type in the panel's console or send via script):
@@ -39,7 +40,7 @@ from websockets.http11 import Response  # noqa: E402
 WEB_DIR = os.path.normpath(os.path.join(HERE, "..", "web"))
 PANEL_CFG = os.path.join(HERE, "..", "klipper", "tilt_panel.cfg")
 PRINTER_CFG = os.environ.get(
-    "PRINTER_CFG", os.path.join(HERE, "..", "..", "tilt_head_build", "printer.cfg"))
+    "PRINTER_CFG", os.path.join(HERE, "..", "..", "tilt_head_build", "printer_octopus.cfg"))
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -76,6 +77,8 @@ class MockMoonraker:
         gcode = p.lookup_object("gcode")
         gcode.register_command("MOCK_PRINT", self.cmd_MOCK_PRINT)
         gcode.register_command("MOCK_RESTART", self.cmd_MOCK_RESTART)
+        for m in ("CAM_WIDE", "CAM_CLOSEUP", "CAM_WIDE2", "CAM_CLOSEUP2"):
+            gcode.register_command(m, lambda gcmd: gcmd.respond_info("mock " + gcmd.get_command()))
         p.lookup_object("gcode").output_callbacks.append(self._on_output)
         return p
 
@@ -188,8 +191,22 @@ class MockMoonraker:
             return {"klippy_connected": True,
                     "klippy_state": self.printer.objects["webhooks"].state,
                     "components": [], "warnings": [], "moonraker_version": "mock"}
+        if method == "server.webcams.list":
+            return {"webcams": [
+                {"name": "tilt_panel", "enabled": True, "service": "iframe", "stream_url": "/tilt/"},
+                {"name": "printer_cam2", "enabled": True, "service": "mjpegstreamer",
+                 "stream_url": "/mockcam/2?action=stream"},
+                {"name": "printer_cam", "enabled": True, "service": "mjpegstreamer",
+                 "stream_url": "/mockcam/1?action=stream"}]}
         if self.printer.objects["webhooks"].state != "ready":
             raise RpcError(503, "Klippy Disconnected")
+        if method == "printer.objects.list":
+            return {"objects": list(self.printer.objects) + [
+                "gcode_macro " + m for m in ("CAM_WIDE", "CAM_CLOSEUP", "CAM_WIDE2", "CAM_CLOSEUP2")]}
+        if method == "printer.emergency_stop":
+            self.printer.objects["webhooks"].state = "shutdown"
+            self._broadcast("notify_klippy_shutdown", [])
+            return "ok"
         if method in ("printer.objects.subscribe", "printer.objects.query"):
             objects = params.get("objects") or {}
             st = self.query(objects)
@@ -230,6 +247,12 @@ class MockMoonraker:
         path = request.path.split("?")[0]
         if path == "/websocket":
             return None
+        if path.startswith("/mockcam/"):
+            body = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">'
+                    '<rect width="1920" height="1080" fill="#345"/><text x="960" y="600" fill="#fff" font-size="160" '
+                    'text-anchor="middle">camera %s</text></svg>' % path[-1:]).encode()
+            return Response(200, "OK", Headers([
+                ("Content-Type", "image/svg+xml"), ("Content-Length", str(len(body)))]), body)
         if path in ("/", "/tilt"):
             return Response(302, "Found", Headers([("Location", "/tilt/")]), b"")
         if path.startswith("/tilt/"):

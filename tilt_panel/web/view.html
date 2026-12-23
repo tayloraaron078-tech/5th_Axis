@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printer: cameras, B and C</title>
+<link rel="stylesheet" href="tilt_panel.css">
+</head>
+<body>
+<div class="view">
+  <div class="bar">
+    <a href="/">Fluidd</a>
+    <span id="note"></span>
+    <button id="estop" class="estop" type="button" title="Stops everything at once. Klipper then needs a firmware restart">Emergency stop</button>
+  </div>
+  <section id="cams" class="cams"><div class="none">Waiting for the printer...</div></section>
+  <div id="panels" class="panels"></div>
+</div>
+<script src="tilt_logic.js"></script>
+<script src="tilt_panel.js"></script>
+</body>
+</html>

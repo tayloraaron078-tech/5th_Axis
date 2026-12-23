@@ -1,4 +1,4 @@
-# Tilt (B) panel for Fluidd
+# Tilt (B) and turntable (C) panel for Fluidd
 
 Shows the tilt head's B angle **live** in Fluidd, about 4 times a second, during prints too. It also controls
 B: jog ±0.1/1/5/15°, go to an angle, home, and set the current angle as 0. All moves are safe by default.
@@ -8,6 +8,13 @@ B: jog ±0.1/1/5/15°, go to an angle, home, and set the current angle as 0. All
 | ![moving](docs/panel_moving.jpg) | ![printing](docs/panel_printing.jpg) |
 
 *(Screenshots from the mock Moonraker in `tests/`, at the size of a Fluidd camera card.)*
+
+**Turntable (C), added 2026-12-23.** The same card now shows B and C side by side (stacked when narrow; `/tilt/?axis=C` shows
+one). C uses the same checks through the `TABLE_*` macros below. It needs `[manual_stepper turntable]`, `_TABLE_STATE` and
+`HOME_TABLE` from `../tilt_head_build/printer_octopus.cfg`. C is not wrapped at 360: 370 = one turn + 10.
+
+**Big view: `http://<printer>/tilt/view.html`** (link at the top of the card). A full window with every MJPEG camera from Fluidd's
+list, both axis panels, the camera Wide / Close-up buttons and an emergency stop (it has no confirmation). Click a camera to show only that one.
 
 ## How it works, and why this way
 
@@ -145,6 +152,7 @@ by `[manual_stepper] accel`). That's why panel moves use a fixed, modest speed.
 | `TILT_MOVE ANGLE=<deg> [FORCE=1]` | absolute move (machine B) |
 | `TILT_HOME [FORCE=1]` | runs `HOME_TILT` after the checks |
 | `TILT_SET_ZERO` | the current position becomes B = 0 until the next homing. It also prints the `HOME_TILT variable_trip` value that would home to this same zero, so you can make it permanent |
+| `TABLE_STATUS`, `TABLE_JOG`, `TABLE_MOVE`, `TABLE_HOME`, `TABLE_SET_ZERO` | the same for the turntable (C). Settings in `_TABLE_PANEL`: limits ±720, jogs up to 90, 30°/s. Past ±720 (after a print), home the table: C starts at 0 again |
 
 Notes found while building this:
 - **Klipper ignores `G92 B…`**: its G92 handles only X/Y/Z/E, and `SET_GCODE_OFFSET` is the same. So
@@ -162,9 +170,9 @@ never point them at the printer's `~/klipper`. Test-only packages: `jinja2` (Kli
 git clone --depth 1 https://github.com/Klipper3d/klipper.git /tmp/klipper-src
 python3 -m venv /tmp/tp-venv && /tmp/tp-venv/bin/pip install jinja2 websockets
 export KLIPPER_SRC=/tmp/klipper-src
-/tmp/tp-venv/bin/python tests/test_tilt_panel_macros.py     # 28 macro tests
+/tmp/tp-venv/bin/python tests/test_tilt_panel_macros.py     # 38 macro tests
 /tmp/tp-venv/bin/python tests/test_mock_moonraker.py        # 5 end-to-end websocket tests (~1 min)
-node --test tests/tilt_logic.test.js                        # 12 panel-logic tests
+node --test tests/tilt_logic.test.js                        # 14 panel-logic tests
 bash tests/test_install.sh                                  # install/uninstall in a sandbox
 ```
 
@@ -172,8 +180,8 @@ bash tests/test_install.sh                                  # install/uninstall 
   are parsed, templated and run exactly as Klipper does it, including G1/G90, SAVE/RESTORE_GCODE_STATE, axis_map
   and error handling. Only the motion hardware is simulated: the toolhead queue, `MANUAL_STEPPER` incl.
   `GCODE_AXIS` and endstop moves, the tilt switch, `motion_report` and `print_stats`.
-- The macro tests use **your real `HOME_TILT` / `_TILT_STATE` / M84 / M18** from `../tilt_head_build/printer.cfg`
-  (set `PRINTER_CFG=../tilt_head_build/host_printer.cfg` to test against the live-host backup; both pass).
+- The macro tests use **your real `HOME_TILT` / `_TILT_STATE` / M84 / M18** from `../tilt_head_build/printer_octopus.cfg`
+  (set `PRINTER_CFG` to test another one; it needs the turntable sections too).
 - `tests/mock_moonraker.py` is a mock Moonraker (websocket JSON-RPC + the panel at `/tilt/`) on top of that
   simulator, in real time. Open `http://127.0.0.1:7130/tilt/` and drive the panel. Mock-only commands:
   `MOCK_PRINT [SECONDS=60] [AMPLITUDE=20]` (a print that sweeps B), `MOCK_PRINT STOP=1`, `MOCK_RESTART`.
@@ -220,6 +228,6 @@ Hand on the power switch for the first moves.
 - B shows `--` during `HOME_TILT` (B is unregistered while it homes); the chip shows "Homing...".
 - If Moonraker requires a login (`force_logins`), the panel can't sign in by itself. Trusted-client access (the
   KIAUH default for a LAN) works.
-- The panel has no "stop" button. Use Fluidd's emergency stop as usual.
+- The card has no "stop" button: use Fluidd's emergency stop, or the one in the big view.
 - "Set 0" lasts until the next homing. Making it permanent means changing `HOME_TILT variable_trip` (the message
   gives the value).

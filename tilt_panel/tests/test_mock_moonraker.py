@@ -26,8 +26,8 @@ def subscribe_payload():
     with open(os.path.join(HERE, "..", "web", "tilt_logic.js"), encoding="utf-8") as f:
         src = f.read()
     body = re.search(r"const SUBSCRIBE = \{(.*?)\n  \};", src, re.S).group(1)
-    body = body.replace("[STATE_MACRO]", "'gcode_macro _TILT_STATE'")
-    body = body.replace("[PANEL_MACRO]", "'gcode_macro _TILT_PANEL'")
+    for name, value in re.findall(r"const (\w+_MACRO) = ('[^']+');", src):
+        body = body.replace("[%s]" % name, value)
     body = re.sub(r"(\n\s*)([a-z_]+):", r'\1"\2":', body).replace("'", '"')
     return json.loads("{" + body + "}")
 

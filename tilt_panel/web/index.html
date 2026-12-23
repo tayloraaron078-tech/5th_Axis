@@ -3,60 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tilt (B)</title>
+<title>Tilt (B) and table (C)</title>
 <link rel="stylesheet" href="tilt_panel.css">
 </head>
 <body>
-<main class="panel">
-  <header>
-    <span id="dot" class="dot bad" title="Moonraker: not connected"></span>
-    <strong>Tilt <span id="axis">B</span></strong>
-    <span id="homed" class="chip">--</span>
-    <span id="pstate" class="chip">--</span>
-    <span id="busy" class="busy"></span>
-  </header>
-
-  <section class="readout">
-    <svg id="gauge" viewBox="0 0 100 82" aria-hidden="true">
-      <path class="arc" d="M 4 22 A 46 46 0 0 0 96 22"/>
-      <line class="bed" x1="2" y1="80" x2="98" y2="80"/>
-      <text x="3" y="77" class="lbl">&#8722;X</text>
-      <text x="97" y="77" class="lbl" text-anchor="end">+X</text>
-      <line id="ghost" class="ghost" x1="50" y1="22" x2="50" y2="74"/>
-      <line id="needle" class="needle" x1="50" y1="22" x2="50" y2="74"/>
-      <circle class="pivot" cx="50" cy="22" r="4"/>
-      <circle id="tip" class="tip" cx="50" cy="74" r="2.6"/>
-    </svg>
-    <div class="numbers">
-      <div class="big" title="Live position (what the motor is doing now)">
-        <span id="live">--</span><span class="deg">&deg;</span>
-        <span id="moving" class="moving" hidden>moving</span>
-      </div>
-      <div class="small">
-        <span title="Commanded: end of the move queue">cmd <b id="cmd">--</b>&deg;</span>
-        <span id="row-gcode" hidden title="G-code B (offset applied)">G-code <b id="gcode">--</b>&deg;</span>
-        <span title="Commanded Z">Z <b id="z">--</b></span>
-      </div>
-    </div>
-  </section>
-
-  <section id="jog" class="jog" aria-label="Jog"></section>
-
-  <section class="row">
-    <input id="angle" type="text" inputmode="decimal" placeholder="angle&deg;" aria-label="Go to angle" autocomplete="off">
-    <button id="go" type="button">Go</button>
-    <button id="home" type="button" title="TILT_HOME (runs HOME_TILT)">Home</button>
-    <button id="zero" type="button" title="Make the current angle B = 0 until the next homing">Set 0</button>
-  </section>
-
-  <section id="force-row" class="force" hidden>
-    <label><input id="force" type="checkbox"> Force</label>
-    <span id="zwarn"></span>
-  </section>
-
-  <div id="blockers" class="blockers" hidden></div>
-  <div id="msg" class="msg"></div>
-</main>
+<a class="biglink" href="view.html" target="_blank" rel="noopener">Open big view (cameras + B + C) &#8599;</a>
+<div id="panels" class="panels"></div>
 <script src="tilt_logic.js"></script>
 <script src="tilt_panel.js"></script>
 </body>

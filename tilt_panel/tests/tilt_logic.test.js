@@ -140,6 +140,39 @@ test('fmtAngle and gauge geometry', () => {
   assert.ok(L.tipPoint(-20, 50, 22, 52).x < 50);
 });
 
+test('C uses its own objects, limits, index and commands', () => {
+  const C = L.AXES.C;
+  const s = status({
+    gcode_move: { axis_map: { X: 0, Y: 1, Z: 2, E: 3, C: 4, B: 5 } },
+    toolhead: { position: [0, 0, 20, 0, 370, -45] },
+    motion_report: { live_position: [0, 0, 20, 0, 365, -44] },
+    'gcode_macro _TABLE_STATE': { homed: true },
+    'gcode_macro _TABLE_PANEL': { axis: 'C', safe_z: 10, min_c: -720, max_c: 720 }
+  });
+  const v = L.deriveState(s, conn, C);
+  assert.deepEqual([v.axis, v.live, v.commanded, v.canMove], ['C', 365, 370, true]);
+  assert.equal(L.deriveState(s, conn).live, -44);
+  assert.equal(L.parseAngle('500', v.cfg).ok, true);
+  assert.equal(L.parseAngle('721', v.cfg).ok, false);
+  assert.equal(L.buildCommand('jog', -90, true, C), 'TABLE_JOG DELTA=-90 FORCE=1');
+  assert.equal(L.buildCommand('zero', undefined, false, C), 'TABLE_SET_ZERO');
+  const u = L.deriveState(status(), conn, C);        // B's homed flag must not unlock C
+  assert.equal(u.canMove, false);
+  assert.match(u.blockers.join(), /too old/);
+});
+
+test('cameras: streams only, in order, buttons only for installed macros', () => {
+  const cams = L.camerasFrom([
+    { name: 'tilt_panel', service: 'iframe', stream_url: '/tilt/' },
+    { name: 'printer_cam2', service: 'mjpegstreamer', stream_url: '/webcam2/?action=stream' },
+    { name: 'printer_cam', service: 'mjpegstreamer', stream_url: '/webcam/?action=stream' },
+    { name: 'off', enabled: false, service: 'mjpegstreamer', stream_url: '/x' }
+  ], ['gcode_macro CAM_WIDE', 'gcode_macro CAM_CLOSEUP', 'gcode_macro CAM_WIDE2']);
+  assert.deepEqual(cams.map((c) => c.name), ['printer_cam', 'printer_cam2']);
+  assert.deepEqual(cams[0].buttons.map((b) => b[1]), ['CAM_WIDE', 'CAM_CLOSEUP']);
+  assert.deepEqual(cams[1].buttons.map((b) => b[1]), ['CAM_WIDE2']);
+});
+
 test('errorText strips Klipper "!!"', () => {
   assert.equal(L.errorText({ code: 400, message: '!! TILT jog refused: x' }), 'TILT jog refused: x');
   assert.equal(L.errorText('boom'), 'boom');

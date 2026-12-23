@@ -4,7 +4,7 @@ macro and gcode_move code (see klipper_lite.py).
     KLIPPER_SRC=/path/to/klipper-clone python -m unittest -v test_tilt_panel_macros
 
 PRINTER_CFG picks the printer.cfg whose HOME_TILT / _TILT_STATE / M84 are
-used (default: ../../tilt_head_build/printer.cfg in this repo).
+used (default: ../../tilt_head_build/printer_octopus.cfg in this repo).
 """
 import logging
 import os
@@ -20,7 +20,7 @@ import klipper_lite as kl  # noqa: E402
 PANEL_CFG = os.path.join(HERE, "..", "klipper", "tilt_panel.cfg")
 FALLBACK_CFG = os.path.join(HERE, "..", "klipper", "tilt_display_fallback.cfg")
 PRINTER_CFG = os.environ.get(
-    "PRINTER_CFG", os.path.join(HERE, "..", "..", "tilt_head_build", "printer.cfg"))
+    "PRINTER_CFG", os.path.join(HERE, "..", "..", "tilt_head_build", "printer_octopus.cfg"))
 
 
 def trip_of(printer):
@@ -249,6 +249,107 @@ class HomeAndZero(Base):
         self.p.run("_CHECK_TILT_READY")
         self.p.run("G1 B5 F600")          # generated prints still use G1 B
         self.assertAlmostEqual(self.b(), 5.0)
+
+
+class Table(Base):
+    """Turntable (C): same guard and move macros as the tilt."""
+    def setUp(self):
+        super().setUp()
+        self.t = self.p.lookup_object("manual_stepper turntable")
+
+    def table_ready(self, z=20.0):
+        self.ready(z)
+        self.p.run("TABLE_HOME\nM400")
+
+    def c(self, what="toolhead"):
+        i = self.p.status("gcode_move")["axis_map"]["C"]
+        if what == "live":
+            return self.p.status("motion_report")["live_position"][i]
+        return self.p.status("toolhead")["position"][i]
+
+    def test_home_lands_on_the_same_edge_from_anywhere(self):
+        for start in (0.0, 100.0, 249.0, 252.0, 256.0, 359.0):   # 252 = already on the bump
+            self.p.home_xyz()
+            self.p.run("MANUAL_STEPPER STEPPER=turntable GCODE_AXIS=")
+            self.p.run("MANUAL_STEPPER STEPPER=turntable SET_POSITION=0")
+            self.t.offset = start
+            self.p.run("TABLE_HOME\nM400")
+            self.assertAlmostEqual(self.t.physical() % 360, 250.0, places=1, msg=start)
+            self.assertAlmostEqual(self.c(), 0.0)
+            self.assertTrue(self.p.status("gcode_macro _TABLE_STATE")["homed"])
+
+    def test_dead_switch_stops_and_stays_unhomed(self):
+        self.table_ready()
+        self.t.switch_at = None
+        self.assertRefused("TABLE_HOME", "No trigger")
+        self.assertFalse(self.p.status("gcode_macro _TABLE_STATE")["homed"])
+        self.assertRefused("TABLE_JOG DELTA=1", "C is not homed")
+
+    def test_jog_and_move_do_not_touch_the_tilt(self):
+        self.table_ready()
+        self.p.run("TILT_MOVE ANGLE=20")
+        self.p.run("TABLE_JOG DELTA=90\nTABLE_JOG DELTA=-15")
+        self.assertAlmostEqual(self.c(), 75.0)
+        self.p.run("TABLE_MOVE ANGLE=-180\nM400")
+        self.assertAlmostEqual(self.c("live"), -180.0)
+        self.assertAlmostEqual(self.b(), 20.0)
+        self.p.run("TILT_JOG DELTA=1")
+        self.assertAlmostEqual(self.c(), -180.0)
+
+    def test_rehoming_either_axis_keeps_the_other(self):
+        self.table_ready()
+        self.p.run("TABLE_MOVE ANGLE=30\nTILT_HOME\nM400")     # B is re-registered after C
+        self.assertAlmostEqual(self.c("live"), 30.0)
+        self.p.run("TILT_MOVE ANGLE=-10\nTABLE_HOME\nM400")
+        self.assertAlmostEqual(self.b("live"), -10.0)
+        self.assertAlmostEqual(self.c("live"), 0.0)
+
+    def test_g1_b_and_c_together(self):
+        self.table_ready()
+        self.p.run("G1 X160 B10 C45 F1200\nM400")
+        self.assertAlmostEqual(self.b("live"), 10.0)
+        self.assertAlmostEqual(self.c("live"), 45.0)
+
+    def test_limits(self):
+        self.table_ready()
+        self.assertRefused("TABLE_JOG DELTA=91", "max_jog")
+        self.assertRefused("TABLE_MOVE ANGLE=721", "outside -720.0..720.0", "_TABLE_PANEL")
+
+    def test_safe_z_and_force(self):
+        self.table_ready()
+        self.p.run("G1 Z5 F600")
+        for cmd in ("TABLE_JOG DELTA=1", "TABLE_MOVE ANGLE=1", "TABLE_HOME"):
+            self.assertRefused(cmd, "TABLE", "below safe Z")
+        self.p.run("TABLE_JOG DELTA=1 FORCE=1")
+        self.assertAlmostEqual(self.c(), 1.0)
+
+    def test_refused_during_a_print(self):
+        self.table_ready()
+        self.p.lookup_object("print_stats").state = "printing"
+        for cmd in ("TABLE_JOG DELTA=1 FORCE=1", "TABLE_MOVE ANGLE=5 FORCE=1",
+                    "TABLE_HOME FORCE=1", "TABLE_SET_ZERO"):
+            self.assertRefused(cmd, "a print is printing")
+        self.assertIn("C live", self.p.run("TABLE_STATUS")[0])
+
+    def test_motors_off_unhomes_both(self):
+        for cmd in ("M84", "M18"):
+            self.table_ready()
+            self.p.run(cmd)
+            self.assertRefused("TABLE_JOG DELTA=1", "C is not homed")
+            self.assertRefused("TILT_JOG DELTA=1", "B is not homed")
+
+    def test_suggested_trip_homes_to_that_zero(self):
+        self.table_ready()
+        self.p.run("TABLE_MOVE ANGLE=400\nM400")
+        want = self.t.physical() % 360
+        out = self.p.run("TABLE_SET_ZERO")
+        self.assertAlmostEqual(self.c(), 0.0)
+        trip = float(out[0].split("variable_trip: ")[1].split()[0])
+        self.assertAlmostEqual(trip, -40.0, places=2)
+        self.p.run("SET_GCODE_VARIABLE MACRO=HOME_TABLE VARIABLE=trip VALUE=%r" % trip)
+        self.p.run("TABLE_JOG DELTA=77\nTABLE_HOME\nM400")
+        self.assertAlmostEqual(self.t.physical() % 360, want, places=1)
+        self.assertAlmostEqual(self.c("live"), 0.0)
 
 
 class Misc(Base):

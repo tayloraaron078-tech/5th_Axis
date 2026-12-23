@@ -373,6 +373,11 @@ class ManualStepper:
             self._queue(target, speed)
             toolhead.wait_moves() if gcmd.get_int("SYNC", 1) else None
 
+    def endstop_hit(self, physical, inverted):
+        if inverted:
+            return physical > self.switch_at + self.hysteresis
+        return self.switch_pressed(physical)
+
     def _homing_move(self, movepos, speed, inverted, check, gcmd):
         toolhead = self.printer.lookup_object("toolhead")
         toolhead.wait_moves()
@@ -385,9 +390,7 @@ class ManualStepper:
             p = c + self.offset
             if p < self.hard_stop:
                 raise AssertionError("tilt driven into the hard stop during homing")
-            pressed = (p <= self.switch_at) if not inverted else \
-                (p > self.switch_at + self.hysteresis)
-            if pressed:
+            if self.endstop_hit(p, inverted):
                 trigger = c
                 break
         if trigger is None:
@@ -398,6 +401,22 @@ class ManualStepper:
                 raise gcmd.error("No trigger on %s after full movement" % self.name)
         self._queue(trigger, speed)
         toolhead.wait_moves()
+
+
+class Turntable(ManualStepper):
+    """Endless table with one bump: the switch is pressed while the physical angle
+    (mod 360) is within bump_width after switch_at. switch_at=None: never pressed."""
+    def __init__(self, printer, name, velocity, accel, switch_at=250.0, bump_width=5.0):
+        super().__init__(printer, name, velocity, accel, switch_at=switch_at,
+                         hard_stop=-math.inf)
+        self.bump_width = bump_width
+
+    def switch_pressed(self, physical):
+        return (self.switch_at is not None
+                and (physical - self.switch_at) % 360 <= self.bump_width)
+
+    def endstop_hit(self, physical, inverted):
+        return self.switch_pressed(physical) != inverted
 
 
 class MotionReport:
@@ -471,7 +490,8 @@ def read_config(paths):
         with open(p, encoding="utf-8") as f:
             data = f.read()
         # Klipper drops the auto-generated SAVE_CONFIG block the same way
-        data = data.split("#*# <---------------------- SAVE_CONFIG")[0]
+        # (at the start of a line: a comment may mention the marker)
+        data = data.split("\n#*# <---------------------- SAVE_CONFIG")[0]
         fc.read_string(data, source=p)
     return fc
 
@@ -512,8 +532,9 @@ class Printer:
             parts = section.split()
             if parts[0] == "manual_stepper" and len(parts) == 2:
                 cw = ConfigWrapper(self, fc, section)
-                kw = dict(tilt_kwargs or {})
-                self.objects[section] = ManualStepper(
+                table = parts[1] == "turntable"
+                kw = {} if table else dict(tilt_kwargs or {})
+                self.objects[section] = (Turntable if table else ManualStepper)(
                     self, parts[1], cw.getfloat("velocity", 5.0),
                     cw.getfloat("accel", 0.0), **kw)
             elif parts[0] == "gcode_macro" and len(parts) == 2:

@@ -1,4 +1,4 @@
-/* Sized to sit in a Fluidd camera card (iframe, about 4:3). Dark, like Fluidd. */
+/* index.html: B and C in one Fluidd camera card (iframe). view.html: the big view. Dark, like Fluidd. */
 :root {
   --bg: #1e1e1e; --card: #262626; --line: #3a3a3a; --text: #e6e6e6; --dim: #9a9a9a;
   --accent: #2196f3; --ok: #4caf50; --warn: #ffa000; --bad: #ef5350;
@@ -8,7 +8,10 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-.panel { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; max-width: 520px; margin: 0 auto; }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
+.panel { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; min-width: 0; width: 100%; max-width: 640px; margin: 0 auto; }
+.biglink { display: block; padding: 6px 10px 0; color: var(--accent); text-align: right; text-decoration: none; }
+.biglink:hover { text-decoration: underline; }
 header { display: flex; align-items: center; gap: 6px; }
 header strong { font-size: 14px; margin-right: 2px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
@@ -21,15 +24,15 @@ header strong { font-size: 14px; margin-right: 2px; }
 .busy { margin-left: auto; color: var(--dim); font-size: 11px; }
 
 .readout { display: flex; align-items: center; gap: 10px; }
-#gauge { width: 96px; height: 79px; flex: none; }
-#gauge .arc { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 3; }
-#gauge .bed { stroke: var(--dim); stroke-width: 2; }
-#gauge .lbl { fill: var(--dim); font-size: 8px; }
-#gauge .needle { stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
-#gauge .ghost { stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 3 2; }
-#gauge .pivot { fill: var(--card); stroke: var(--text); stroke-width: 1.5; }
-#gauge .tip { fill: var(--warn); }
-#gauge.unknown .needle, #gauge.unknown .tip, #gauge.unknown .ghost { opacity: .25; }
+.gauge { width: 96px; height: 79px; flex: none; }
+.gauge .arc { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.gauge .bed { stroke: var(--dim); stroke-width: 2; }
+.gauge .lbl { fill: var(--dim); font-size: 8px; }
+.gauge .needle { stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.gauge .ghost { stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.gauge .pivot { fill: var(--card); stroke: var(--text); stroke-width: 1.5; }
+.gauge .tip { fill: var(--warn); }
+.gauge.unknown .needle, .gauge.unknown .tip, .gauge.unknown .ghost { opacity: .25; }
 .numbers { min-width: 0; }
 .big { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; white-space: nowrap; }
 .big .deg { font-size: 22px; vertical-align: top; color: var(--dim); }
@@ -49,7 +52,7 @@ button:disabled, input:disabled { opacity: .4; cursor: not-allowed; }
 .jog button.pos { border-right: 3px solid #26a69a; }
 .row { display: flex; gap: 4px; }
 .row input { flex: 1; min-width: 60px; padding: 0 8px; }
-#zero.armed { border-color: var(--warn); color: var(--warn); }
+.zero.armed { border-color: var(--warn); color: var(--warn); }
 .force { display: flex; align-items: center; gap: 8px; color: var(--warn); font-size: 12px; }
 .force label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .force input { height: auto; }
@@ -58,3 +61,23 @@ button:disabled, input:disabled { opacity: .4; cursor: not-allowed; }
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; }
 .msg.err { color: var(--bad); }
 @media (max-width: 340px) { .jog { grid-template-columns: repeat(4, 1fr); } .big { font-size: 28px; } }
+
+/* ---- big view (view.html) */
+.view { display: flex; flex-direction: column; min-height: 100%; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+.bar a { color: var(--accent); }
+.estop { margin-left: auto; background: #b71c1c; border-color: #ef5350; font-weight: 600; padding: 0 14px; }
+.cams { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 8px; padding: 0 8px; min-height: 0; }
+.cam { position: relative; background: #000; min-height: 200px; min-width: 0; }
+.cam img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
+.cams.solo .cam:not(.main) { display: none; }
+.cams.solo .cam img { cursor: zoom-out; }
+.cam .btns { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }
+.cam .btns button { background: rgba(30, 30, 30, .8); }
+.cam .off { position: absolute; top: 8px; left: 10px; color: var(--warn); }
+.cams .none { color: var(--dim); padding: 12px; }
+@media (min-width: 900px) {
+  .view { height: 100%; }
+  .view .gauge { width: 128px; height: 105px; }
+  .view .big { font-size: 48px; }
+}
