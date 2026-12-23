@@ -104,6 +104,12 @@ flag_h = 13;         // hangs this far below the deck underside
 flag_lift = 1.2; sw_gap = 0.4;   // bump presses the button 0.8 (switch slots give +-2 to set it)
 flag_steep = 4; flag_ramp = 20; flag_pad = 10;   // arc mm: steep face, ramp back, plain flag each end
 flag_tab_t = 4;      // mounting tab under the deck (+ sock_d up into the socket): 2 x M3 x 10 countersunk from the top, nuts in hex traps
+/* Roller flag (12-22): the owner has no Q5 switch, but 3 standard 20 mm microswitches (plain, lever, roller lever). Their button
+   is ~1 proud (not 4), the lever ~4.4 and the roller ~10, so the Q5 cam (flag_r, flag_lift, sw_gap) never pressed the first two and always
+   pressed the roller. The Q5 numbers stay because the PRINTED post is placed from them; the cam below is for the ROLLER. */
+cam_base = 91;       // everything but the bump stays inside this radius (the free roller reaches ~r 95)
+cam_peak = 98.8;     // bump top: roller trips near r 98, bottoms past ~r 99.3 (switch in mid-slot; +-2 to set it)
+cam_top = 4;         // arc mm at full height; the rest of the flag's width is two equal ramps, so it passes both ways
 sw_l = 19.85; sw_h = 10.5; sw_t = 6.4; btn_up = 4.0; btn_dn = 3.0;   // same switch as turntable.scad
 hole_pitch_sw = 9.5; hole_e_sw = 2.85; btn_off = 2.2; m2_tap = 1.8;
 
@@ -279,14 +285,13 @@ module collar() difference() {   // clamp collar under the lower bearing; M3 x 1
         translate([0, 0, 4]) cylinder(d = 6.4, h = 10, $fn = 6);          // nut trap
     }
 }
-// homing flag: screws to the deck underside; outer face = cam (base flag_r, bump flag_lift)
-function flag_rad(a) = a < 0 || a > fa_steep + fa_ramp ? flag_r
-    : a < fa_steep ? flag_r + flag_lift * a / fa_steep
-    : flag_r + flag_lift * (1 - (a - fa_steep) / fa_ramp);
+// homing flag: bolts to the deck underside; outer face = symmetric cam for the roller switch
+fa_mid = (fa_steep + fa_ramp) / 2;  fa_half = fa_mid + fa_pad;  fa_top = cam_top / 2 * deg;
+function flag_rad(a) = cam_peak - (cam_peak - cam_base) * max(0, (abs(a - fa_mid) - fa_top) / (fa_half - fa_top));
 module flag2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad, n = 120)
     polygon(concat(
         [for (i = [0 : n]) let(a = a0 + (a1 - a0) * i / n) flag_rad(a) * [cos(a - 90), sin(a - 90)]],
-        [for (i = [n : -1 : 0]) let(a = a0 + (a1 - a0) * i / n) (flag_r - flag_depth) * [cos(a - 90), sin(a - 90)]]));
+        [for (i = [n : -1 : 0]) let(a = a0 + (a1 - a0) * i / n) (cam_base - 3) * [cos(a - 90), sin(a - 90)]]));
 flag_hole_r = flag_r - flag_depth - 7;           // the flag's 2 screw holes (flag and drill template)
 flag_hole_a = let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) [a0 + 0.35 * (a1 - a0), a1 - 0.2 * (a1 - a0)];
 module tab2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) hull() for (a = [a0, a1])
@@ -294,8 +299,13 @@ module tab2d() let(a0 = -fa_pad, a1 = fa_steep + fa_ramp + fa_pad) hull() for (a
 flag_holes = [for (a = flag_hole_a) flag_hole_r * [cos(a - 90), sin(a - 90)]];
 module flag_at_deck() difference() {   // in table coordinates (steep face at -Y = the switch, angle 0)
     union() {
-        translate([0, 0, flag_z0]) linear_extrude(pd_zb - flag_z0 - 0.1) flag2d();       // cam, up to 0.1 under the deck (the tab carries it)
-        translate([0, 0, pd_zb - flag_tab_t]) linear_extrude(flag_tab_t + sock_d) tab2d();   // tab, up into the socket
+        intersection() {   // cam; 45 deg under-cut toward the deck so it prints key-down without support
+            translate([0, 0, flag_z0]) linear_extrude(pd_zb - flag_z0) flag2d();
+            rotate_extrude($fn = 360) polygon([[0, flag_z0 - 1], [100, flag_z0 - 1], [100, pd_zb - 5.6], [94.4, pd_zb], [0, pd_zb]]);
+        }
+        translate([0, 0, pd_zb]) linear_extrude(sock_d) tab2d();                 // key, fills the deck socket
+        translate([0, 0, pd_zb - flag_tab_t]) linear_extrude(flag_tab_t)         // tab, kept clear of the roller
+            intersection() { tab2d(); circle(r = cam_base, $fn = 360); }
     }
     for (p = flag_holes) translate([p[0], p[1], pd_zb - flag_tab_t - flag_h]) {
         cylinder(d = 3.4, h = flag_h + flag_tab_t + sock_d + 1);
