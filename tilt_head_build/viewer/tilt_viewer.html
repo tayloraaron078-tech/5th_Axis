@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Tilt-head G-code viewer (X Y Z + B)</title>
+<title>Tilt-head G-code viewer (X Y Z + B + C)</title>
 <style>
   :root { --bg:#14161a; --panel:#1d2026; --line:#2c3038; --fg:#d8dce3; --dim:#8a919c; --acc:#f0a040; --bad:#ff5a5a; --ok:#6fcf7f; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
   </div>
   <div id="side">
     <h1>Tilt-head G-code viewer</h1>
-    <div class="dim">CR-10S Pro, X Y Z + tilt B. Draws the nozzle <b>tip</b> path, not the carriage path a normal viewer shows.</div>
+    <div class="dim">CR-10S Pro, X Y Z + tilt B + turntable C. Draws the nozzle <b>tip</b> path on the part, not the carriage path a normal viewer shows.</div>
     <div class="row" style="margin-top:8px">
       <input id="file" type="file" accept=".gcode,.gco,.g,.txt">
     </div>
@@ -71,6 +71,17 @@
       <button id="reload">Re-run</button>
     </div>
     <div class="dim">tip X = X + arm·sin B, tip Z = Z + armZ·(1 − cos B). Positive B swings the tip toward +X.</div>
+    <div class="row">
+      <select id="machine" title="Which printer the file is for">
+        <option value="auto">Bed: automatic</option><option value="bed">Bed: flat bed</option><option value="table">Bed: turntable</option>
+      </select>
+      <span id="machineNow" class="dim"></span>
+    </div>
+    <div class="row" id="centreRow">
+      <label>table centre X <input id="tcx" type="number" step="0.01" value="0"></label>
+      <label>Y <input id="tcy" type="number" step="0.01" value="0"></label>
+    </div>
+    <div class="dim">Automatic = turntable when the file turns C or prints at X-10 or lower (X0 = table centre). Positive C turns the table counterclockwise from above.</div>
 
     <h2>Show</h2>
     <div class="row">
@@ -85,6 +96,7 @@
     <label><input id="showFuture" type="checkbox" checked> rest of the print (faint)</label>
     <label><input id="showTravel" type="checkbox"> travel moves</label>
     <label><input id="showCarriage" type="checkbox"> carriage path (what Orca draws)</label>
+    <label id="holdRow"><input id="holdPrint" type="checkbox"> hold the print still (the head goes round it)</label>
     <label><input id="showHead" type="checkbox" checked> head model</label>
     <label><input id="showFixed" type="checkbox" checked> plate, motor, gantry</label>
     <label><input id="follow" type="checkbox"> camera follows the nozzle</label>
@@ -107,7 +119,7 @@
       <div class="row"><button id="applyHead">Apply + re-check</button><button id="resetHead">Reset</button></div>
     </details>
     <div class="dim" style="margin-top:12px">Time is an estimate: feedrate, plus Klipper's max_z_velocity cap; no acceleration.
-      Collision check samples the head every ~2 mm of travel against everything already printed (1.5 mm voxels).</div>
+      Collision check samples the head every ~2 mm of travel against everything already printed (1.5 mm voxels, 1 mm on the turntable), turned with the table.</div>
   </div>
 </div>
 
@@ -118,6 +130,8 @@
 const DEFAULT_HEAD = {
   bed: { x: [0, 300], y: [-20, 290] },
   limits: { x: [-4, 300], y: [-60.4, 257.6], z: [-3, 400] },
+  // Used instead of bed + limits when the file turns the table. X0 Y0 = table centre (printer_octopus.cfg, 2026-12-24).
+  turntable: { radius: 135, limits: { x: [-161.35, 142.65], y: [-211.97, 106.03], z: [-3, 230] }, gantry: [-197.35, 222.65] },
   parts: [
     { name: "nozzle",          tilt: true,  collide: false, color: "#d8b040", min: [-2, -2, -46],   max: [2, 2, -43.5] },
     { name: "heater + sock",   tilt: true,  color: "#c05050", min: [-6.9, -7.4, -43.5], max: [6.9, 7.4, -24] },
@@ -158,7 +172,9 @@ const S = {
   lines: [], name: "",
   n: 0,                // moves
   car: null,           // Float64Array 4*n: carriage X Y Z B at the end of each move
-  tip: null,           // Float64Array 3*n
+  rot: null,           // Float64Array n: table angle C at the end of each move, degrees
+  table: null,         // null = flat bed, else { x, y } = table centre
+  tip: null,           // Float64Array 3*n, machine frame. The drawn lines are in the part frame (= machine frame at C0)
   ext: null,           // Uint8Array: 1 extrude, 0 travel
   feed: null, lineNo: null, tCum: null,
   extVerts: null, extEnd: null, extMove: null,   // extrusion segments (tip space), vertex count after move k
@@ -174,59 +190,85 @@ function kin() { return { arm: +document.getElementById("arm").value, armz: +doc
   zvel: +document.getElementById("zvel").value }; }
 function tipOf(X, Y, Z, B, k) { const r = B * D2R; return [X + k.arm * Math.sin(r), Y, Z + k.armz * (1 - Math.cos(r))]; }
 
+// Machine frame -> part frame: undo the turn of the table.
+function onPart(q, C, T) { if (!T || !C) return q; const r = -C * D2R, c = Math.cos(r), s = Math.sin(r), x = q[0] - T.x, y = q[1] - T.y;
+  return [T.x + c * x - s * y, T.y + s * x + c * y, q[2]]; }
+function tableOf(lines) {
+  const mode = document.getElementById("machine").value;
+  // Turns C, or prints at X-10 or lower, which only exists with X0 Y0 at the table centre.
+  const on = mode === "table" || mode === "auto" && lines.some(l => /^\s*G[01]\s[^;]*\bC-?\.?\d/i.test(l) || /^\s*G1\s[^;]*\bX-\d\d[^;]*\bE\.?\d/i.test(l));
+  document.getElementById("machineNow").textContent = on ? "turntable" : "flat bed";
+  document.getElementById("centreRow").style.display = document.getElementById("holdRow").style.display = on ? "" : "none";
+  return on ? { x: +document.getElementById("tcx").value, y: +document.getElementById("tcy").value } : null;
+}
+// Bed, limits and gantry of the printer the file is for.
+function machineOf() { const t = S.head.turntable || DEFAULT_HEAD.turntable;
+  return S.table ? { limits: t.limits, gantry: t.gantry, radius: t.radius } : { limits: S.head.limits, bed: S.head.bed }; }
+function headParts() { const g = machineOf().gantry; return g ? S.head.parts.map(p => p.xWorld ? Object.assign({}, p, { xWorld: g }) : p) : S.head.parts; }
+
 function parse(text) {
   const k = kin();
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/), T = S.table = tableOf(lines), rot = [];
+  const vmax = {};       // top speed of B and C, when the file sets it
+  let C = 0, maxTurn = 0, prime = false, plo = [1e9, 1e9, 1e9], phi = [-1e9, -1e9, -1e9];
   const car = [], tip = [], ext = [], feed = [], lineNo = [], tCum = [], kn = [];
   const ev = [], evEnd = [], evMove = [], tv = [], tvEnd = [], cv = [], cvEnd = [];
   let X = 0, Y = 0, Z = 0, B = 0, E = 0, F = 1200, absXYZ = true, absE = true, t = 0, eTot = 0, maxB = 0;
   let known = false, warnArc = 0, seen = {};
   const re = /([A-Z])\s*(-?\d*\.?\d+)/g;
   for (let li = 0; li < lines.length; li++) {
-    let s = lines[li]; const sc = s.indexOf(";"); if (sc >= 0) s = s.slice(0, sc); s = s.trim().toUpperCase();
+    let s = lines[li]; if (s.startsWith(";TYPE:")) prime = /^;TYPE:PRIME/i.test(s);
+    const ax = /^\s*MANUAL_STEPPER\b.*GCODE_AXIS=([BC])\b.*LIMIT_VELOCITY=([\d.]+)/i.exec(s); if (ax) vmax[ax[1].toUpperCase()] = +ax[2];
+    const sc = s.indexOf(";"); if (sc >= 0) s = s.slice(0, sc); s = s.trim().toUpperCase();
     if (!s) continue;
     const cmd = s.split(/\s+/)[0];
     if (cmd === "G90") { absXYZ = true; continue; } if (cmd === "G91") { absXYZ = false; continue; }
     if (cmd === "M82") { absE = true; continue; } if (cmd === "M83") { absE = false; continue; }
     if (cmd === "G2" || cmd === "G3") { warnArc++; continue; }
-    if (cmd === "G28") { known = false; seen = {}; continue; }
+    if (cmd === "G28") { known = false; seen = {}; if (T) B = C = 0; continue; }
     if (cmd === "G92") { const v = {}; let m; re.lastIndex = 0; while ((m = re.exec(s.slice(3)))) v[m[1]] = +m[2];
       if ("E" in v) E = v.E; continue; }
     if (cmd !== "G0" && cmd !== "G1") continue;
     const v = {}; let m; re.lastIndex = 0; const body = s.slice(cmd.length); while ((m = re.exec(body))) v[m[1]] = +m[2];
     const nX = "X" in v ? (absXYZ ? v.X : X + v.X) : X, nY = "Y" in v ? (absXYZ ? v.Y : Y + v.Y) : Y;
     const nZ = "Z" in v ? (absXYZ ? v.Z : Z + v.Z) : Z, nB = "B" in v ? (absXYZ ? v.B : B + v.B) : B;
+    const nC = T && "C" in v ? (absXYZ ? v.C : C + v.C) : C, dC = Math.abs(nC - C);
     let dE = 0; if ("E" in v) { dE = absE ? v.E - E : v.E; E = absE ? v.E : E + v.E; }
     if ("F" in v) F = v.F;
-    const moved = nX !== X || nY !== Y || nZ !== Z || nB !== B;
+    const moved = nX !== X || nY !== Y || nZ !== Z || nB !== B || nC !== C;
     if (!moved) continue;
     const d = Math.hypot(nX - X, nY - Y, nZ - Z);
     let dt = d > 0 ? d / (F / 60) : 0;
     if (k.zvel > 0) dt = Math.max(dt, Math.abs(nZ - Z) / k.zvel);
-    if (d === 0 && nB !== B) dt = Math.max(dt, Math.abs(nB - B) / (F / 60));
+    if (d === 0) dt = Math.max(dt, Math.abs(nB - B) / (F / 60), dC / (F / 60));
+    if (vmax.B) dt = Math.max(dt, Math.abs(nB - B) / vmax.B);
+    if (vmax.C) dt = Math.max(dt, dC / vmax.C);
     t += dt;
-    const isExt = dE > 1e-6 && d > 0;
+    const isExt = dE > 1e-6 && (d > 0 || dC > 0);
     if (isExt) eTot += dE;
-    maxB = Math.max(maxB, Math.abs(nB));
-    // tip polyline for this move: the carriage moves straight, so the tip curves when B changes
-    const nseg = Math.max(1, Math.ceil(Math.abs(nB - B) / 0.5));
+    maxB = Math.max(maxB, Math.abs(nB)); maxTurn = Math.max(maxTurn, Math.abs(nC));
+    // tip polyline for this move: the carriage moves straight, so the tip curves when B or C changes
+    const nseg = Math.max(1, Math.ceil(Math.abs(nB - B) / 0.5), Math.ceil(dC / 2));
     const arr = isExt ? ev : tv;
     if (known) {
-      let p0 = tipOf(X, Y, Z, B, k);
+      let p0 = onPart(tipOf(X, Y, Z, B, k), C, T);
       for (let i = 1; i <= nseg; i++) { const f = i / nseg;
-        const p1 = tipOf(X + (nX - X) * f, Y + (nY - Y) * f, Z + (nZ - Z) * f, B + (nB - B) * f, k);
-        arr.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]); if (isExt) evMove.push(car.length / 4, car.length / 4); p0 = p1; }
+        const p1 = onPart(tipOf(X + (nX - X) * f, Y + (nY - Y) * f, Z + (nZ - Z) * f, B + (nB - B) * f, k), C + (nC - C) * f, T);
+        arr.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]); if (isExt) evMove.push(car.length / 4, car.length / 4);
+        if (isExt && !prime) for (let j = 0; j < 3; j++) { plo[j] = Math.min(plo[j], p0[j], p1[j]); phi[j] = Math.max(phi[j], p0[j], p1[j]); }
+        p0 = p1; }
       if (isExt) cv.push(X, Y, Z, nX, nY, nZ);
     }
-    X = nX; Y = nY; Z = nZ; B = nB;
+    X = nX; Y = nY; Z = nZ; B = nB; C = nC;
     // after G28 the position is unknown until the first move that sets all of X Y Z
     for (const ax of "XYZ") if (ax in v) seen[ax] = 1;
     if (!known && seen.X && seen.Y && seen.Z) known = true;
-    car.push(X, Y, Z, B); const tp = tipOf(X, Y, Z, B, k); tip.push(tp[0], tp[1], tp[2]);
+    car.push(X, Y, Z, B); rot.push(C); const tp = tipOf(X, Y, Z, B, k); tip.push(tp[0], tp[1], tp[2]);
     ext.push(isExt ? 1 : 0); kn.push(known ? 1 : 0); feed.push(F); lineNo.push(li); tCum.push(t);
     evEnd.push(ev.length / 3); tvEnd.push(tv.length / 3); cvEnd.push(cv.length / 3);
   }
   S.lines = lines; S.n = car.length / 4;
+  S.rot = Float64Array.from(rot); S.maxTurn = maxTurn;
   S.car = Float64Array.from(car); S.tip = Float64Array.from(tip); S.ext = Uint8Array.from(ext); S.known = Uint8Array.from(kn);
   S.feed = Float32Array.from(feed); S.lineNo = Int32Array.from(lineNo); S.tCum = Float64Array.from(tCum);
   S.extVerts = Float32Array.from(ev); S.extEnd = Uint32Array.from(evEnd); S.extMove = Uint32Array.from(evMove);
@@ -237,6 +279,7 @@ function parse(text) {
   for (let i = 0; i < ev.length; i += 3) for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], ev[i + j]); hi[j] = Math.max(hi[j], ev[i + j]); }
   if (!ev.length) { lo = [0, 0, 0]; hi = [300, 250, 50]; }
   S.bbox = [lo, hi];
+  S.part = plo[0] < 1e9 ? [plo, phi] : S.bbox;      // without the prime lines, where the file marks them
 }
 
 // ------------------------------------------------------------ head geometry
@@ -276,11 +319,11 @@ function cornersFor(part) { if (part.xWorld) { const q = Object.assign({}, part,
 // ------------------------------------------------------------ collision analysis
 let analysisToken = 0;
 function analyse() {
-  const token = ++analysisToken, kk = kin(), H = S.head;
+  const token = ++analysisToken, kk = kin();
   S.events = []; S.hitAt = new Map(); S.limitBad = 0; S.bedHits = 0;
   if (!S.n) { renderStats(); return; }
   // voxel grid of "first move that put plastic here"
-  const cell = 1.5, coarse = 4;   // coarse block = 4 x 4 x 4 fine cells
+  const T = S.table, cell = T ? 1.0 : 1.5, coarse = 4;   // coarse block = 4 x 4 x 4 fine cells
   const lo = S.bbox[0].map(v => v - 3), hi = S.bbox[1].map(v => v + 3);
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
   const big = 0x7fffffff, grid = new Int32Array(nx * ny * nz).fill(big);
@@ -294,29 +337,31 @@ function analyse() {
       const id = (gz * ny + gy) * nx + gx; if (mv < grid[id]) grid[id] = mv;
       const cid = (Math.floor(gz / coarse) * cy + Math.floor(gy / coarse)) * cx + Math.floor(gx / coarse); if (mv < cgrid[cid]) cgrid[cid] = mv; }
   }
-  const parts = H.parts.map(p => ({ p, samples: partSamples(p, 2.0), corners: cornersFor(p) }));
+  const parts = headParts().map(p => ({ p, samples: partSamples(p, 2.0), corners: cornersFor(p) }));
   // poses to check: every ~2 mm of tip travel or 1 deg of B
-  const poses = []; let acc = 1e9, lastB = 1e9;
+  const poses = []; let acc = 1e9, lastB = 1e9, lastC = 1e9;
   for (let k = 0; k < S.n; k++) {
     if (k > 0) acc += Math.hypot(S.tip[3 * k] - S.tip[3 * k - 3], S.tip[3 * k + 1] - S.tip[3 * k - 2], S.tip[3 * k + 2] - S.tip[3 * k - 1]);
     if (!S.known[k]) continue;
-    if (acc >= 2 || Math.abs(S.car[4 * k + 3] - lastB) >= 1 || k === S.n - 1) { poses.push(k); acc = 0; lastB = S.car[4 * k + 3]; }
+    if (acc >= 2 || Math.abs(S.car[4 * k + 3] - lastB) >= 1 || Math.abs(S.rot[k] - lastC) >= 1 || k === S.n - 1) { poses.push(k); acc = 0; lastB = S.car[4 * k + 3]; lastC = S.rot[k]; }
   }
   const open = new Map();   // part name -> current event
-  const w = [0, 0, 0], L = H.limits;
+  const w = [0, 0, 0], L = machineOf().limits;
   let pi = 0;
   const prog = document.getElementById("progress");
   function chunk() {
     if (token !== analysisToken) return;
     const stop = Math.min(poses.length, pi + 1500);
     for (; pi < stop; pi++) {
-      const k = poses[pi], P = poseOf(k, kk), hits = [];
+      const k = poses[pi], P = poseOf(k, kk), hits = [], tr = -S.rot[k] * D2R, tc = Math.cos(tr), ts = Math.sin(tr);
       if (P.X < L.x[0] || P.X > L.x[1] || P.Y < L.y[0] || P.Y > L.y[1] || P.Z < L.z[0] || P.Z > L.z[1]) hits.push("machine limits");
       for (const q of parts) {
         if (q.p.collide === false) continue;
         // world AABB
         let a0 = [1e9, 1e9, 1e9], a1 = [-1e9, -1e9, -1e9];
-        for (const c of q.corners) { toWorld(c, q.p, P, w); for (let j = 0; j < 3; j++) { a0[j] = Math.min(a0[j], w[j]); a1[j] = Math.max(a1[j], w[j]); } }
+        for (const c of q.corners) { toWorld(c, q.p, P, w);
+          if (T) { const x = w[0] - T.x, y = w[1] - T.y; w[0] = T.x + tc * x - ts * y; w[1] = T.y + ts * x + tc * y; }
+          for (let j = 0; j < 3; j++) { a0[j] = Math.min(a0[j], w[j]); a1[j] = Math.max(a1[j], w[j]); } }
         if (a0[2] < -0.05 && !q.p.xWorld) hits.push(q.p.name + " ↔ bed");
         if (a1[0] < lo[0] || a0[0] > hi[0] || a1[1] < lo[1] || a0[1] > hi[1] || a1[2] < lo[2] || a0[2] > hi[2]) continue;
         // coarse reject: any plastic printed before move k inside the AABB?
@@ -330,7 +375,8 @@ function analyse() {
           w[0] = sm[i]; w[1] = sm[i + 1]; w[2] = sm[i + 2];
           let u = w[0], ww = w[2];
           if (q.p.tilt) { const uu = u * P.c + ww * P.s; ww = -u * P.s + ww * P.c; u = uu; }
-          const X = q.p.xWorld ? w[0] : P.px + u, Y = P.py + w[1], Z = P.pz + ww;
+          let X = q.p.xWorld ? w[0] : P.px + u, Y = P.py + w[1]; const Z = P.pz + ww;
+          if (T) { const x = X - T.x, y = Y - T.y; X = T.x + tc * x - ts * y; Y = T.y + ts * x + tc * y; }
           const gx = Math.floor((X - lo[0]) / cell), gy = Math.floor((Y - lo[1]) / cell), gz = Math.floor((Z - lo[2]) / cell);
           if (gx < 0 || gy < 0 || gz < 0 || gx >= nx || gy >= ny || gz >= nz) continue;
           if (grid[(gz * ny + gy) * nx + gx] < k) hit = true;
@@ -368,7 +414,8 @@ function renderStats(running) {
   const row = (a, b, cls) => `<div><span>${a}</span><span class="${cls || ""}">${b}</span></div>`;
   el.innerHTML = row("File", S.name) + row("Moves", S.n.toLocaleString()) + row("Est. time", fmtTime(T)) +
     row("Filament", (S.eTot / 1000).toFixed(2) + " m ≈ " + g.toFixed(1) + " g") + row("Max |B|", S.maxB.toFixed(2) + "°") +
-    row("Part size (tip)", S.bbox ? S.bbox[1].map((v, i) => (v - S.bbox[0][i]).toFixed(0)).join(" × ") + " mm" : "-") +
+    (S.table ? row("Table turns, up to", (S.maxTurn / 360).toFixed(2)) : "") +
+    row("Part size (tip)", S.part ? S.part[1].map((v, i) => (v - S.part[0][i]).toFixed(0)).join(" × ") + " mm" : "-") +
     (S.warnArc ? row("G2/G3 arcs skipped", S.warnArc, "bad") : "") +
     (running ? row("Collision check", "running…", "dim") :
       row("Head ↔ print", coll ? coll + " event(s)" : "clear", coll ? "bad" : "ok") +
@@ -414,13 +461,15 @@ function colours() {
   const mode = document.getElementById("colorby").value, V = S.extVerts, M = S.extMove, n = V.length / 3, c = new Float32Array(n * 3);
   let lo = 0, hi = 1, label = ["", ""];
   if (mode === "tilt") { const m = Math.max(1, Math.ceil(S.maxB)); lo = -m; hi = m; label = ["B " + -m + "°", "B +" + m + "°"]; }
-  if (mode === "height") { lo = S.bbox[0][2]; hi = S.bbox[1][2]; label = [lo.toFixed(0) + " mm", hi.toFixed(0) + " mm"]; }
+  if (mode === "height") { lo = S.part[0][2]; hi = Math.max(lo + 1, S.part[1][2]); label = [lo.toFixed(0) + " mm", hi.toFixed(0) + " mm"]; }
   if (mode === "speed") { lo = 1e9; hi = 0; for (let k = 0; k < S.n; k++) if (S.ext[k]) { lo = Math.min(lo, S.feed[k] / 60); hi = Math.max(hi, S.feed[k] / 60); }
     if (hi <= lo) hi = lo + 1; label = [lo.toFixed(0) + " mm/s", hi.toFixed(0) + " mm/s"]; }
   if (mode === "layer") { lo = 0; hi = S.tCum[S.n - 1] || 1; label = ["start", "end"]; }
   for (let i = 0; i < n; i++) { const k = M[i]; let v;
     if (mode === "tilt") v = S.car[4 * k + 3]; else if (mode === "height") v = V[3 * i + 2]; else if (mode === "speed") v = S.feed[k] / 60; else v = S.tCum[k];
-    c.set(ramp((v - lo) / (hi - lo), mode), i * 3); }
+    const q = 6 * (i >> 1), x = V[q + 3] - V[q], y = V[q + 4] - V[q + 1], z = V[q + 5] - V[q + 2], L = Math.hypot(x, y, z) || 1;
+    const along = (0.4 * x - 0.6 * y + 0.7 * z) / L, lit = 0.45 + 0.55 * Math.sqrt(Math.max(0, 1 - along * along));   // lit like a thin rod: shows the shape
+    c.set(ramp((v - lo) / (hi - lo), mode).map(e => e * lit), i * 3); }
   upload(buf.extC, c);
   const lg = document.getElementById("legend"), stops = [];
   for (let i = 0; i <= 10; i++) { const r = ramp(i / 10, mode); stops.push(`rgb(${r.map(x => Math.round(x * 255)).join(",")})`); }
@@ -433,7 +482,16 @@ function uploadAll() {
   upload(buf.car, S.carVerts); upload(buf.carC, flat(S.carVerts.length / 3, [0.75, 0.4, 1.0]));
 }
 function buildBed() {
-  const b = S.head.bed, v = [];
+  const v = [], M = machineOf(), b = M.bed;
+  if (M.radius) {        // table: rings, spokes, and a mark at C0 toward the front so that turning shows
+    const { x, y } = S.table, R = M.radius, P = (r, a) => [x + r * Math.sin(a), y - r * Math.cos(a), 0];
+    for (let r = R; r > 1; r -= 15) for (let i = 0; i < 96; i++) v.push(...P(r, i * Math.PI / 48), ...P(r, (i + 1) * Math.PI / 48));
+    for (let i = 0; i < 24; i++) v.push(...P(i % 6 ? 15 : 0, i * Math.PI / 12), ...P(R, i * Math.PI / 12));
+    bedCount = v.length / 3; const col = flat(bedCount + 6, [0.22, 0.24, 0.28]);
+    for (const [r, a] of [[R, 0], [R - 14, 0.06], [R - 14, 0.06], [R - 14, -0.06], [R - 14, -0.06], [R, 0]]) v.push(...P(r, a));
+    for (let i = bedCount; i < bedCount + 6; i++) col.set([1, 0.65, 0.25], i * 3);
+    bedCount += 6; upload(buf.bed, Float32Array.from(v)); upload(buf.bedC, col); return;
+  }
   for (let x = b.x[0]; x <= b.x[1] + 1e-6; x += 10) v.push(x, b.y[0], 0, x, b.y[1], 0);
   for (let y = b.y[0]; y <= b.y[1] + 1e-6; y += 10) v.push(b.x[0], y, 0, b.x[1], y, 0);
   bedCount = v.length / 3; upload(buf.bed, Float32Array.from(v)); upload(buf.bedC, flat(bedCount, [0.22, 0.24, 0.28]));
@@ -458,7 +516,7 @@ function drawLines(m, vb, cb, first, count, k, a) {
 const FACES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
 function headMesh(k) {   // per part: Float32Array of triangles (pos + normal)
   const kk = kin(), P = poseOf(k, kk), out = [], w = [0, 0, 0];
-  for (const part of S.head.parts) {
+  for (const part of headParts()) {
     if (!document.getElementById("showFixed").checked && !part.tilt) continue;
     if (!S.known[k]) break;
     const tri = [];
@@ -477,23 +535,30 @@ function headMesh(k) {   // per part: Float32Array of triangles (pos + normal)
   }
   return { meshes: out, P };
 }
+function turned(C) {     // rotation about the table centre, column-major
+  const T = S.table || { x: 0, y: 0 }, c = Math.cos(C * D2R), s = Math.sin(C * D2R);
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, T.x - c * T.x + s * T.y, T.y - s * T.x - c * T.y, 0, 1]);
+}
+function tipShown(k) { const q = [S.tip[3 * k], S.tip[3 * k + 1], S.tip[3 * k + 2]]; return document.getElementById("holdPrint").checked ? onPart(q, S.rot[k], S.table) : q; }
 function draw() {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0.08, 0.086, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  if (S.n && document.getElementById("follow").checked) { const k = S.cur; cam.tgt = [S.tip[3 * k], S.tip[3 * k + 1], S.tip[3 * k + 2]]; }
-  const m = mvp();
+  if (S.n && document.getElementById("follow").checked) cam.tgt = tipShown(S.cur);
+  // The print and the table turn under the head; or, held still, the head goes round them.
+  const view = mvp(), C = S.table && S.n ? S.rot[S.cur] : 0, hold = document.getElementById("holdPrint").checked;
+  const m = hold ? view : mat4mul(view, turned(C)), mh = hold ? mat4mul(view, turned(-C)) : view;
   drawLines(m, buf.bed, buf.bedC, 0, bedCount, 1, 1);
   if (!S.n) return;
   const k = S.cur, ee = S.extEnd[k];
   drawLines(m, buf.ext, buf.extC, 0, ee, 1, 1);
   if (document.getElementById("showFuture").checked) { gl.depthMask(false); drawLines(m, buf.ext, buf.extC, ee, S.extVerts.length / 3 - ee, 0.5, 0.12); gl.depthMask(true); }
   if (document.getElementById("showTravel").checked) drawLines(m, buf.tr, buf.trC, 0, S.trEnd[k], 1, 0.6);
-  if (document.getElementById("showCarriage").checked) drawLines(m, buf.car, buf.carC, 0, S.carEnd[k], 1, 0.7);
+  if (document.getElementById("showCarriage").checked) drawLines(mh, buf.car, buf.carC, 0, S.carEnd[k], 1, 0.7);
   if (document.getElementById("showHead").checked) {
     const { meshes } = headMesh(k), hits = hitsNear(k) || [];
-    gl.useProgram(meshP); gl.uniformMatrix4fv(gl.getUniformLocation(meshP, "m"), false, m);
+    gl.useProgram(meshP); gl.uniformMatrix4fv(gl.getUniformLocation(meshP, "m"), false, mh);
     const pl = gl.getAttribLocation(meshP, "p"), nl = gl.getAttribLocation(meshP, "n");
     gl.depthMask(false);
     for (const { part, tri } of meshes) {
@@ -515,7 +580,7 @@ function hud() {
   const f = (v) => v.toFixed(2).padStart(8);
   el.innerHTML = `line ${S.lineNo[k] + 1}: ${S.lines[S.lineNo[k]].trim().slice(0, 70).replace(/</g, "&lt;")}\n` +
     `tip      X${f(t[3 * k])} Y${f(t[3 * k + 1])} Z${f(t[3 * k + 2])}\n` +
-    `carriage X${f(c[4 * k])} Y${f(c[4 * k + 1])} Z${f(c[4 * k + 2])}  B${f(c[4 * k + 3])}\n` +
+    `carriage X${f(c[4 * k])} Y${f(c[4 * k + 1])} Z${f(c[4 * k + 2])}  B${f(c[4 * k + 3])}${S.table ? "  C" + f(S.rot[k]) : ""}\n` +
     `${S.ext[k] ? "extruding" : "travel"} at ${(S.feed[k] / 60).toFixed(0)} mm/s` +
     (hits ? `\n<span style="color:#ff6a6a">⚠ ${hits.join(", ")}</span>` : "");
   document.getElementById("tlabel").textContent = fmtTime(S.tCum[k]) + " / " + fmtTime(S.tCum[S.n - 1]);
@@ -536,7 +601,7 @@ window.addEventListener("mousemove", e => {
   draw();
 });
 cv.addEventListener("wheel", e => { cam.dist *= Math.exp(e.deltaY * 0.001); cam.dist = Math.max(20, Math.min(3000, cam.dist)); draw(); e.preventDefault(); }, { passive: false });
-function fit() { if (!S.bbox) return; const [lo, hi] = S.bbox; cam.tgt = [0, 1, 2].map(i => (lo[i] + hi[i]) / 2);
+function fit() { if (!S.part) return; const [lo, hi] = S.part; cam.tgt = [0, 1, 2].map(i => (lo[i] + hi[i]) / 2);
   cam.dist = Math.max(80, 1.9 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) + 60); }
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
   const v = b.dataset.view; fit();
@@ -545,7 +610,7 @@ document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
   draw(); });
 const scrub = document.getElementById("scrub");
 function setCur(k, center) { S.cur = Math.max(0, Math.min(S.n - 1, k)); scrub.value = S.cur; S.simT = S.tCum[S.cur];
-  if (center) cam.tgt = [S.tip[3 * S.cur], S.tip[3 * S.cur + 1], S.tip[3 * S.cur + 2]]; draw(); }
+  if (center) cam.tgt = tipShown(S.cur); draw(); }
 scrub.oninput = () => setCur(+scrub.value);
 document.getElementById("stepb").onclick = () => setCur(S.cur - 1);
 document.getElementById("stepf").onclick = () => setCur(S.cur + 1);
@@ -564,18 +629,20 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 document.getElementById("play").onclick = togglePlay;
-["showFuture", "showTravel", "showCarriage", "showHead", "showFixed", "follow"].forEach(id => document.getElementById(id).onchange = draw);
+["showFuture", "showTravel", "showCarriage", "showHead", "showFixed", "follow", "holdPrint"].forEach(id => document.getElementById(id).onchange = draw);
 document.getElementById("colorby").onchange = () => { if (S.n) colours(); draw(); };
 
 let lastText = null;
 function load(text, name) {
   lastText = text; S.name = name || S.name;
   document.getElementById("drop").style.display = "none";
-  parse(text); uploadAll(); scrub.max = Math.max(0, S.n - 1);
+  parse(text); buildBed(); uploadAll(); scrub.max = Math.max(0, S.n - 1);
   fit(); cam.yaw = -55; cam.pitch = 25; setCur(S.n - 1); analyse();
 }
 document.getElementById("file").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => load(t, f.name)); };
-document.getElementById("reload").onclick = () => { if (lastText) { const c = S.cur; load(lastText); setCur(c); } };
+function rerun() { if (lastText) { const c = S.cur; load(lastText); setCur(c); } }
+document.getElementById("reload").onclick = rerun;
+["machine", "tcx", "tcy"].forEach(id => document.getElementById(id).onchange = rerun);
 const view = document.getElementById("view");
 view.addEventListener("dragover", e => e.preventDefault());
 view.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(t => load(t, f.name)); });
@@ -586,7 +653,7 @@ document.getElementById("applyHead").onclick = () => { try { S.head = JSON.parse
   catch (err) { alert("Head model is not valid JSON: " + err.message); } };
 document.getElementById("resetHead").onclick = () => { S.head = JSON.parse(JSON.stringify(DEFAULT_HEAD)); localStorage.removeItem("tiltHead"); showHeadJson(); buildBed(); if (S.n) analyse(); draw(); };
 try { const saved = localStorage.getItem("tiltHead"); if (saved) S.head = JSON.parse(saved); } catch (e) {}
-showHeadJson(); buildBed(); renderStats(); window.addEventListener("resize", draw); draw();
+showHeadJson(); tableOf([]); buildBed(); renderStats(); window.addEventListener("resize", draw); draw();
 window.tiltViewer = { S, load, setCur, analyse };   // for scripted checks
 </script>
 </body>
