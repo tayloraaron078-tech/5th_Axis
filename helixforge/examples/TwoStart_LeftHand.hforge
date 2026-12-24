@@ -1,0 +1,573 @@
+{
+  "format": "helixforge-project",
+  "version": 1,
+  "app_version": "0.1.0",
+  "name": "TwoStart_LeftHand",
+  "spec": {
+    "family": "cylindrical",
+    "outer_diameter": 30.0,
+    "top_diameter": 22.0,
+    "mid_diameter": 36.0,
+    "beehive_straight": 0.6,
+    "diameter_points": [
+      [
+        0.0,
+        30.0
+      ],
+      [
+        0.5,
+        34.0
+      ],
+      [
+        1.0,
+        26.0
+      ]
+    ],
+    "section": {
+      "shape": "circle",
+      "width": 4.0,
+      "thickness": 4.0,
+      "rotation_deg": 0.0
+    },
+    "free_length": 70.0,
+    "total_coils": 5.0,
+    "left_handed": true,
+    "starts": 2,
+    "start_angle_deg": 0.0,
+    "pitch": {
+      "mode": "constant"
+    },
+    "bottom": {
+      "style": "closed_ground",
+      "closed_turns": 1.0,
+      "transition_turns": 0.5
+    },
+    "top": {
+      "style": "closed_ground",
+      "closed_turns": 1.0,
+      "transition_turns": 0.5
+    },
+    "closed_gap": 0.4
+  },
+  "material": {
+    "id": "pla-bambu-basic",
+    "name": "PLA (Bambu Basic)",
+    "manufacturer": "Bambu Lab",
+    "notes": "Values from printed bars, 100 % infill, annealed and dried before testing. PLA creeps: a spring held compressed loses force.",
+    "density": {
+      "value": 1.24,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 1183"
+    },
+    "youngs_xy": {
+      "value": 2680.0,
+      "spread": 130.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+    },
+    "youngs_z": {
+      "value": 2160.0,
+      "spread": 90.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 527 Z"
+    },
+    "poisson": null,
+    "shear_modulus_measured": null,
+    "tensile_xy": {
+      "value": 39.0,
+      "spread": 2.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+    },
+    "tensile_z": {
+      "value": 35.0,
+      "spread": 3.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 527 Z"
+    },
+    "shear_strength": null,
+    "elongation_xy_pct": {
+      "value": 12.2,
+      "spread": 0.4,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+    },
+    "water_absorption_pct": {
+      "value": 0.43,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, 25 C 55 % RH"
+    },
+    "heat_deflection_c": {
+      "value": 57.0,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, ISO 75 0.45 MPa"
+    },
+    "nozzle_temp": {
+      "value": 220.0,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, specimen print temperature"
+    },
+    "bed_temp": {
+      "value": 35.0,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, specimen bed temperature"
+    },
+    "fan_percent": {
+      "value": 100.0,
+      "spread": 0.0,
+      "source": "Bambu PLA Basic TDS V2.0, recommended settings"
+    },
+    "max_flow": null
+  },
+  "working_load": 5.0,
+  "settings": {
+    "bead_width": 0.65,
+    "bead_height": 0.25,
+    "wind_speed": 15.0,
+    "mandrel_speed": 30.0,
+    "travel_speed": 60.0,
+    "flow": 0.93,
+    "nozzle_temp": 0.0,
+    "mandrel_temp": 235.0,
+    "fan_percent": 100.0,
+    "max_flow": 6.0,
+    "wind_tilt": 85.0,
+    "lead_angle": 0.0,
+    "max_off_normal": 15.0,
+    "max_overhang": 50.0,
+    "segment_deg": 6.0,
+    "mandrel_mode": "print",
+    "release": "filament_swap",
+    "mandrel_walls": 2,
+    "mandrel_wall_width": 0.65,
+    "mandrel_layer": 0.3,
+    "brim_width": 8.0,
+    "top_margin": 5.0,
+    "mandrel_offset": 0.0,
+    "clearance": 0.8,
+    "pause_minutes": 120.0
+  },
+  "machine": {
+    "id": "frankenprinter",
+    "name": "Frankenprinter (CR-10S Pro, tilt head + turntable)",
+    "firmware": "Klipper. X/Y/Z cartesian; B and C are manual_steppers registered as G-code axes. No tool-centre compensation in firmware.",
+    "source": "tilt_head_build/printer_octopus.cfg, nonplanar/head_model.json and gen4axis.py, 2026-12-24",
+    "x": [
+      -161.35,
+      142.65
+    ],
+    "y": [
+      -211.97,
+      106.03
+    ],
+    "z": [
+      -3.0,
+      230.0
+    ],
+    "b": [
+      -90.0,
+      90.0
+    ],
+    "arm_x": 46.0,
+    "arm_z": 46.0,
+    "b_side": -1.0,
+    "table": {
+      "centre": [
+        0.0,
+        0.0
+      ],
+      "top_z": 0.0,
+      "radius": 135.0,
+      "c_sign": 1.0,
+      "continuous": true,
+      "deck": {
+        "source": "Bed mesh and lean of 2026-12-24, as in nonplanar/centertest.py. Redo after a new mesh or after touching the bed knobs.",
+        "half": 114.99,
+        "rows": [
+          [
+            -0.36875,
+            -0.36875,
+            -0.36875,
+            -0.36875,
+            -0.36875,
+            -0.36875,
+            -0.36875
+          ],
+          [
+            -0.16625,
+            -0.16625,
+            0.025,
+            0.10375,
+            -0.055,
+            -0.2225,
+            -0.2225
+          ],
+          [
+            -0.1175,
+            -0.1175,
+            0.16875,
+            0.2125,
+            0.06375,
+            -0.06,
+            -0.06
+          ],
+          [
+            -0.29125,
+            -0.02,
+            -0.03625,
+            0.0,
+            -0.00375,
+            0.08125,
+            -0.15
+          ],
+          [
+            -0.18125,
+            -0.18125,
+            -0.20125,
+            -0.12375,
+            0.11125,
+            0.2025,
+            0.2025
+          ],
+          [
+            -0.29,
+            -0.29,
+            -0.16625,
+            -0.15375,
+            0.09125,
+            0.09,
+            0.09
+          ],
+          [
+            -0.4475,
+            -0.4475,
+            -0.4475,
+            -0.4475,
+            -0.4475,
+            -0.4475,
+            -0.4475
+          ]
+        ],
+        "lean": [
+          0.0015419,
+          0.0009524
+        ]
+      }
+    },
+    "motion": {
+      "max_velocity": 500.0,
+      "max_accel": 1000.0,
+      "square_corner_velocity": 5.0,
+      "min_cruise_ratio": 0.5,
+      "max_z_velocity": 25.0,
+      "max_z_accel": 100.0,
+      "b_velocity": 60.0,
+      "b_accel": 300.0,
+      "c_velocity": 90.0,
+      "c_accel": 300.0,
+      "rotary_corner_velocity": 5.0
+    },
+    "extruder": {
+      "nozzle_diameter": 0.6,
+      "filament_diameter": 1.75,
+      "max_cross_section": 2.8,
+      "max_extrude_only_distance": 200.0,
+      "corner_velocity": 1.0,
+      "max_temp": 280.0,
+      "pressure_advance": 0.68,
+      "flow": 0.93,
+      "retract": 4.0,
+      "retract_speed": 35.0
+    },
+    "home": [
+      -115.15,
+      -114.47,
+      25.0
+    ],
+    "b_stepper": "tilt",
+    "c_stepper": "turntable",
+    "idle_timeout": 600.0,
+    "head": [
+      {
+        "name": "heater + sock",
+        "tilt": true,
+        "min": [
+          -6.9,
+          -7.4,
+          -43.5
+        ],
+        "max": [
+          6.9,
+          7.4,
+          -24.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "heat break",
+        "tilt": true,
+        "min": [
+          -3.0,
+          -3.0,
+          -24.0
+        ],
+        "max": [
+          3.0,
+          3.0,
+          -19.9
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "heatsink",
+        "tilt": true,
+        "min": [
+          -12.5,
+          -8.0,
+          -19.9
+        ],
+        "max": [
+          12.5,
+          8.0,
+          -1.4
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "hotend fan",
+        "tilt": true,
+        "min": [
+          12.5,
+          -12.6,
+          -23.3
+        ],
+        "max": [
+          22.5,
+          12.6,
+          2.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "blower",
+        "tilt": true,
+        "min": [
+          -20.0,
+          -32.0,
+          -21.0
+        ],
+        "max": [
+          20.0,
+          -11.5,
+          19.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "duct nose",
+        "tilt": true,
+        "min": [
+          -7.2,
+          -20.0,
+          -36.2
+        ],
+        "max": [
+          7.2,
+          -8.0,
+          -21.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "probe dock",
+        "tilt": true,
+        "min": [
+          -34.0,
+          -18.0,
+          -30.0
+        ],
+        "max": [
+          -12.0,
+          0.0,
+          -18.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "cradle",
+        "tilt": true,
+        "min": [
+          -19.5,
+          8.0,
+          -19.5
+        ],
+        "max": [
+          19.5,
+          25.0,
+          19.5
+        ],
+        "cylinder": true,
+        "x_world": null
+      },
+      {
+        "name": "rotor",
+        "tilt": true,
+        "min": [
+          -25.4,
+          25.0,
+          -25.4
+        ],
+        "max": [
+          25.4,
+          43.0,
+          25.4
+        ],
+        "cylinder": true,
+        "x_world": null
+      },
+      {
+        "name": "pivot bracket",
+        "tilt": false,
+        "min": [
+          -20.0,
+          43.4,
+          -15.0
+        ],
+        "max": [
+          20.0,
+          52.4,
+          40.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "plate",
+        "tilt": false,
+        "min": [
+          -32.0,
+          52.4,
+          11.0
+        ],
+        "max": [
+          32.0,
+          55.6,
+          101.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "tilt motor",
+        "tilt": false,
+        "min": [
+          -21.0,
+          55.6,
+          59.0
+        ],
+        "max": [
+          21.0,
+          95.6,
+          101.0
+        ],
+        "cylinder": false,
+        "x_world": null
+      },
+      {
+        "name": "X gantry",
+        "tilt": false,
+        "min": [
+          0.0,
+          60.0,
+          45.0
+        ],
+        "max": [
+          0.0,
+          100.0,
+          105.0
+        ],
+        "cylinder": false,
+        "x_world": [
+          -197.35,
+          222.65
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "id": "c-axis",
+        "title": "Table turns and homes",
+        "how": "G28 homes the table; G1 C90 turns it counter-clockwise seen from above.",
+        "done": true,
+        "evidence": "Owner, 2026-12-24: the C table is working. Homing and direction confirmed on the printer 12-22 to 12-24. Angle test: 90 deg is right within about 0.1 deg, lash 0.24 to 0.34 deg."
+      },
+      {
+        "id": "c-free",
+        "title": "Table can turn without end",
+        "how": "Nothing is wired to the turning part: 5 full turns each way by G-code, no snagging.",
+        "done": true,
+        "evidence": "Owner, 2026-12-24: axis check ran fine, 5 turns each way and 5 more with Z rising."
+      },
+      {
+        "id": "c-speed",
+        "title": "Table holds 90 deg/s",
+        "how": "Run the axis check file with a mark on the deck edge. At every stop at C0 the mark is within about 1 mm (belt lash). 4 mm or more means skipped steps.",
+        "done": true,
+        "evidence": "Owner, 2026-12-24: axis check at 88 deg/s, the mark stopped so close that no shift was visible."
+      },
+      {
+        "id": "limits",
+        "title": "Klipper accepts the C/B limits",
+        "how": "Klipper ignores options it does not know, so a file that loads proves little. Check the version, then see in the axis check that the table speeds up smoothly.",
+        "done": true,
+        "evidence": "2026-12-24: the printer runs v0.14.0-17-g9ef7a5b0; the source of that commit has LIMIT_VELOCITY, LIMIT_ACCEL and INSTANTANEOUS_CORNER_VELOCITY. The axis check registered both axes with limits and ran fine (owner)."
+      },
+      {
+        "id": "centre",
+        "title": "Table centre within 0.05 mm",
+        "how": "A mandrel printed on the turning table is centred by itself; a wrong X centre only shows as a wrong diameter. Measure the mandrel: within 0.2 mm of plan is fine.",
+        "done": false,
+        "evidence": "2026-12-24 angle test after the correction, read from a camera: centre at X+0.02 Y-0.01, lens distortion could hide about 0.05. Confirm on the mandrel."
+      },
+      {
+        "id": "arm",
+        "title": "Pivot-to-nozzle length at -85 deg",
+        "how": "Value proven by the 4-axis prints. Fit another head (V3) and this check is open again: run gen4axis.py armtest, then print the pipe.",
+        "done": true,
+        "evidence": "46.0, V1 tilt head. armtest 2026-12-09 lined up with 46.0. S-pipe 2026-12-11 printed at B-90, where an error shows 1:1: legs 90.1 mm apart against 90.0. Owner, 2026-12-24: keep the 4-axis value. The last tenths are set on the first bead."
+      },
+      {
+        "id": "head",
+        "title": "Head clearances measured",
+        "how": "Ruler is enough: how far the nozzle tip sticks out of the sock (model 2.5 mm). The rest of the model comes from the V1 CAD; watch it in the dry run. Open again when V3 is fitted.",
+        "done": true,
+        "evidence": "Owner, 2026-12-24: nozzle tip sticks out 2.5 mm, as modelled. The rest is the V1 CAD; the dry run at -85 deg touched nothing."
+      },
+      {
+        "id": "dry-run",
+        "title": "Dry run watched",
+        "how": "Run the dry-run file: cold, no filament, 5 mm high. Nothing touches.",
+        "done": true,
+        "evidence": "Owner, 2026-12-24: dry run went fine."
+      },
+      {
+        "id": "mandrel",
+        "title": "Mandrel printed and measured",
+        "how": "Round within 0.1 mm (measure the diameter in several directions), and it stays stuck to the unheated deck when pushed sideways.",
+        "done": false,
+        "evidence": ""
+      },
+      {
+        "id": "first-wind",
+        "title": "First wound layer sticks",
+        "how": "Watch the prime ring at -85 deg. Beads too thin or scraping: SET_GCODE_OFFSET X_ADJUST=0.05 MOVE=1 moves the nozzle away from the mandrel; round and loose: X_ADJUST=-0.05. Let it finish one radial layer, then stop and inspect.",
+        "done": false,
+        "evidence": ""
+      }
+    ]
+  },
+  "tests": [],
+  "active_test": null
+}

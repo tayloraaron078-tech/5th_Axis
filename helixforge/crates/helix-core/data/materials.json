@@ -1,0 +1,212 @@
+[
+ {
+  "id": "pla-bambu-basic",
+  "name": "PLA (Bambu Basic)",
+  "manufacturer": "Bambu Lab",
+  "notes": "Values from printed bars, 100 % infill, annealed and dried before testing. PLA creeps: a spring held compressed loses force.",
+  "density": {
+   "value": 1.24,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 1183"
+  },
+  "youngs_xy": {
+   "value": 2680,
+   "spread": 130,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+  },
+  "youngs_z": {
+   "value": 2160,
+   "spread": 90,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 527 Z"
+  },
+  "tensile_xy": {
+   "value": 39,
+   "spread": 2,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+  },
+  "tensile_z": {
+   "value": 35,
+   "spread": 3,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 527 Z"
+  },
+  "elongation_xy_pct": {
+   "value": 12.2,
+   "spread": 0.4,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 527 X-Y"
+  },
+  "water_absorption_pct": {
+   "value": 0.43,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, 25 C 55 % RH"
+  },
+  "heat_deflection_c": {
+   "value": 57,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, ISO 75 0.45 MPa"
+  },
+  "nozzle_temp": {
+   "value": 220,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, specimen print temperature"
+  },
+  "bed_temp": {
+   "value": 35,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, specimen bed temperature"
+  },
+  "fan_percent": {
+   "value": 100,
+   "spread": 0,
+   "source": "Bambu PLA Basic TDS V2.0, recommended settings"
+  }
+ },
+ {
+  "id": "pla-tough-bambu",
+  "name": "PLA Tough (Bambu)",
+  "manufacturer": "Bambu Lab",
+  "notes": "Values from printed bars, 100 % infill, annealed and dried before testing. PLA creeps: a spring held compressed loses force.",
+  "density": {
+   "value": 1.26,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 1183"
+  },
+  "youngs_xy": {
+   "value": 2330,
+   "spread": 240,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 527 X-Y"
+  },
+  "youngs_z": {
+   "value": 2110,
+   "spread": 170,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 527 Z"
+  },
+  "tensile_xy": {
+   "value": 44,
+   "spread": 2,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 527 X-Y"
+  },
+  "tensile_z": {
+   "value": 39,
+   "spread": 2,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 527 Z"
+  },
+  "elongation_xy_pct": {
+   "value": 8.2,
+   "spread": 0.4,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 527 X-Y"
+  },
+  "water_absorption_pct": {
+   "value": 0.45,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, 25 C 55 % RH"
+  },
+  "heat_deflection_c": {
+   "value": 55,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, ISO 75 0.45 MPa"
+  },
+  "nozzle_temp": {
+   "value": 220,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, specimen print temperature"
+  },
+  "bed_temp": {
+   "value": 35,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, specimen bed temperature"
+  },
+  "fan_percent": {
+   "value": 100,
+   "spread": 0,
+   "source": "Bambu PLA Tough TDS V1.0, recommended settings"
+  }
+ },
+ {
+  "id": "paht-cf-bambu",
+  "name": "PAHT-CF (Bambu)",
+  "manufacturer": "Bambu Lab",
+  "notes": "Values from printed bars, 100 % infill, annealed and dried before testing. Dry values; nylon softens as it takes up moisture. Needs 290 C: above this printer's 280 C limit.",
+  "density": {
+   "value": 1.06,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 1183"
+  },
+  "youngs_xy": {
+   "value": 3860,
+   "spread": 230,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 527 X-Y"
+  },
+  "youngs_z": {
+   "value": 2180,
+   "spread": 130,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 527 Z"
+  },
+  "tensile_xy": {
+   "value": 92,
+   "spread": 7,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 527 X-Y"
+  },
+  "tensile_z": {
+   "value": 47,
+   "spread": 5,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 527 Z"
+  },
+  "elongation_xy_pct": {
+   "value": 8.4,
+   "spread": 1.8,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 527 X-Y"
+  },
+  "water_absorption_pct": {
+   "value": 0.88,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, 25 C 55 % RH"
+  },
+  "heat_deflection_c": {
+   "value": 194,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, ISO 75 0.45 MPa"
+  },
+  "nozzle_temp": {
+   "value": 290,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, specimen print temperature"
+  },
+  "bed_temp": {
+   "value": 100,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, specimen bed temperature"
+  },
+  "fan_percent": {
+   "value": 40,
+   "spread": 0,
+   "source": "Bambu PAHT-CF TDS V3.0, recommended settings"
+  }
+ },
+ {
+  "id": "petg-hf-bambu",
+  "name": "PETG HF (Bambu)",
+  "manufacturer": "Bambu Lab",
+  "notes": "Stiffness left empty: the data sheet could not be opened to confirm it.",
+  "density": {
+   "value": 1.28,
+   "spread": 0,
+   "source": "Bambu PETG HF listing (MatterHackers / Bambu EU store)"
+  },
+  "tensile_xy": {
+   "value": 34,
+   "spread": 4,
+   "source": "Bambu PETG HF listing (MatterHackers / Bambu EU store)"
+  }
+ },
+ {
+  "id": "pla-elegoo",
+  "name": "PLA (Elegoo, tuned on this printer)",
+  "manufacturer": "Elegoo",
+  "notes": "No published stiffness found. Measure a test spring in Calibration.",
+  "nozzle_temp": {
+   "value": 223,
+   "spread": 0,
+   "source": "Owner's calibrated Forca preset, 2026-12-11"
+  }
+ }
+]
